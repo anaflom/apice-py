@@ -21,6 +21,7 @@
      - [Segment-wise Spline Interpolation](#segment-wise-spline-interpolation)
      - [Channel-wise Spline Interpolation](#channel-wise-spline-interpolation)
    - [1.5 Default Preprocessing Sequence](#15-default-preprocessing-sequence)
+   - [1.6 Differences from the Original APICE (MATLAB)](#16-differences-from-the-original-apice-matlab)
 2. [Segmentation Pipeline](#2-segmentation-pipeline)
    - [2.1 Epoching and Artifact Transfer](#21-epoching-and-artifact-transfer)
    - [2.2 Epoch-level BC/BT Derivation](#22-epoch-level-bcbt-derivation)
@@ -263,6 +264,17 @@ This is the most effective correction for localised artifacts confined to a few 
 | 25 | **Re-detect artifacts** | Final sweep to flag remaining bad data after correction |
 | 26 | Protect reference channels | |
 | 27 | Export | `.fif`, HTML report, summary CSV, JSON configs |
+
+#### 1.6 Differences from the Original APICE (MATLAB)
+
+The default pipeline follows the MATLAB APICE (Fló et al. 2022) step by step. Bug fixes that bring the Python code back in line with the MATLAB behaviour are not listed here. The differences in **default** behaviour are:
+
+| Change | Original APICE | APICE-Py default | Configuration |
+|---|---|---|---|
+| Splicing after long corrected segments | Method 1 shifts the data after every corrected segment so that they start where the segment ends; the offsets accumulate and are removed by the following high-pass. | Same for segments up to 1 s. Segments longer than 1 s do not shift the data after them: the segment's start is aligned to the data before it and its end is ramped linearly to meet the data after it, which keep their level. A level difference across a long artifact is mostly slow activity, removed by the high-pass, whereas a step artifact is a brief jump. Counted as `n_splice_long`. | `splice_max_gap` (default 1 s; `None` restores the original behaviour) in the Target PCA and segment-wise spline configs |
+| Thresholds after correction *(planned, not yet implemented)* | The final artifact detection (step 25) recomputes all relative thresholds on the corrected data. | The thresholds set by the artifact detection before correction (step 21, its last cycle when cycles are used) are kept and reused in step 25. Recomputing them on cleaner data lowers them (by about 3–7 % in the development data) and adds false alarms. An option will allow resetting and recomputing them. | to be added |
+
+Options added in APICE-Py that are **not** the default (e.g. `splice_method='adaptive'` or `'trend'`, `splice_undecidable`) are described in the corresponding sections and do not change the default pipeline.
 
 ---
 
