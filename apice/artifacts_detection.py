@@ -81,12 +81,12 @@ class DetectionMethod:
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Input raw object.
 
         Returns
         -------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Preprocessed raw object (may be referenced/normalized).
         """
         # print info
@@ -108,12 +108,12 @@ class DetectionMethod:
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Raw object with transformed data.
 
         Returns
         -------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Raw object with original scale restored.
         """
         # save some info
@@ -140,7 +140,7 @@ class DetectionMethod:
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Raw object with current artifact matrix.
         bct : numpy.ndarray
             Bad-channel-time binary mask from detection.
@@ -151,7 +151,7 @@ class DetectionMethod:
         -------
         bct : numpy.ndarray
             Masked bad-channel-time array.
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Updated raw object with modified artifact matrix.
         """
         # Mask around artifacts
@@ -1385,7 +1385,7 @@ def maxchange(raw, time_window, time_window_step):
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Input raw or epoched EEG object.
     time_window : float
         Window duration in seconds used to compute max-min differences.
@@ -1441,7 +1441,7 @@ def interpolate_tw(raw, data_tw, time_tw):
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with original sampling rate.
     data_tw : numpy.ndarray
         Time-window aggregated data.
@@ -1478,7 +1478,7 @@ def define_time_window(raw, time_window, time_window_step):
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with sampling rate and duration info.
     time_window : float
         Window duration in seconds.
@@ -1565,7 +1565,7 @@ def reject_data(data, raw, thresh, transform=None, yeojohnson_lambda=None, iq_ha
     ----------
     data : numpy.ndarray
         Input signal (channels x time).
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with artifact matrix.
     thresh : float
         Amplitude or statistical threshold.
@@ -1906,7 +1906,7 @@ def remove_bad_data(raw, bad_data=None, artifact_type='all', verbose=True):
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with artifact matrix.
     bad_data : str | None, default=None
         What to do with the bad data ('replace by nan', 'replace by zero', 'replace by mean', None).
@@ -1989,14 +1989,14 @@ def _set_reference(raw, bad_data=None):
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object.
     bad_data : str | None, default=None
         Artifact type to exclude from reference computation.
 
     Returns
     -------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with referenced data.
     reference : numpy.ndarray
         Reference signal used for subtraction.
@@ -2035,14 +2035,14 @@ def _compute_z_score(raw, bad_data=None):
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object.
     bad_data : str | None, default=None
         Artifact type to exclude from standardization computation.
 
     Returns
     -------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with z-scored data.
     sd : numpy.ndarray
         Standard deviation per channel (for restoring original scale).
@@ -2088,14 +2088,14 @@ def _return_data_after_zscore(raw, sd):
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with z-scored data.
     sd : numpy.ndarray
         Original standard deviations per channel.
 
     Returns
     -------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with original scale restored.
     """
     n_channels, n_samples, n_epochs = get_data_size(raw)
@@ -2117,14 +2117,14 @@ def _return_data_after_referencing(raw, reference):
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with referenced data.
     reference : numpy.ndarray
         Reference signal to add back.
 
     Returns
     -------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Raw object with reference removed (restoring individual channel biases).
     """
     n_channels, n_samples, n_epochs = get_data_size(raw)

@@ -58,7 +58,7 @@ Key changes from v0.1.0:
 - **Parallelised spline interpolation** — three modes: `'channels'`, `'segments'`, `'auto'`.
 - **ICA sub-pipeline** — pre-ICA detection on a working copy, 1 Hz-filtered fit, automatic component labelling via [mne-icalabel](https://mne.tools/mne-icalabel). → [pipeline docs §1.3](docs/pipeline.md#13-ica-optional)
 - **Ready-to-run scripts** — `script_pipeline_preprocessing.py` and `script_pipeline_segmentation.py` with BIDS support.
-- **ERP statistics** — `compute_sme` computes the Standard Measurement Error (SME) on epochs (plain `mne.Epochs` or `EpochsAPICE`).
+- **ERP statistics** — `compute_sme` computes the Standard Measurement Error (SME) on epochs (`mne.Epochs`).
 
 ---
 
@@ -124,12 +124,16 @@ apice-py/
 ├── apice/                          # Package source code
 │   ├── __init__.py
 │   ├── pipeline.py                 # High-level preprocessing pipeline entry points
-│   ├── data_structures.py          # RawAPICE and EpochsAPICE (former containers)
 │   ├── artifacts_detection.py      # Artifact detection methods
 │   ├── artifacts_correction.py     # Artifact correction methods
 │   ├── artifacts_rejection.py      # Artifact rejection methods
-│   ├── artifacts_structure.py      # Artifact matrices and management classes
-│   ├── io.py                       # I/O helpers
+│   ├── artifacts_structure.py      # ArtifactsRaw / ArtifactsEpochs: masks and processing steps
+│   ├── artifacts_sync.py           # Masks <-> plain MNE Raw: realign, export, user changes, sidecar
+│   ├── artifacts_sync_epochs.py    # The same for epochs; segmentation
+│   ├── epochs_rejection.py         # Bad-epoch criteria, epoch normalization and plots
+│   ├── steps.py                    # Processing steps on (MNE object, artifacts); read / save
+│   ├── thresholds.py               # Stored relative thresholds (reused after correction)
+│   ├── io.py                       # File discovery (folders, BIDS)
 │   ├── filter.py                   # Filtering utilities
 │   ├── ica.py                      # ICA helpers (component correlation & cleaning)
 │   ├── electrode_positions.py      # Electrode position helpers

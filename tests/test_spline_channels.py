@@ -7,9 +7,8 @@ import mne
 import numpy as np
 import pytest
 
-from apice import RawAPICE
 from apice.artifacts_correction import ChannelsSphericalSplineInterpolation, _channel_geometry
-from conftest import quiet
+from conftest import attach_artifacts, quiet
 from synthetic import SyntheticEEG
 
 
@@ -28,7 +27,7 @@ def _raw(extra_first=False, seed=7):
 
 
 def _interpolate(raw, bad, p_neighbors=1.0):
-    r = quiet(RawAPICE, raw)
+    r = quiet(attach_artifacts, raw)
     for ch in bad:
         r.artifacts.BC[r.ch_names.index(ch), 0] = True
     quiet(ChannelsSphericalSplineInterpolation(p=0.9, p_neighbors=p_neighbors, n_jobs=1).correct, r)

@@ -13,10 +13,9 @@ import mne
 import numpy as np
 import pytest
 
-from apice import RawAPICE
 from apice import artifacts_sync as S
 from apice.steps import detect_artifacts, prepare, read_raw_apice, save_raw_apice
-from conftest import quiet
+from conftest import attach_artifacts, quiet, reference_step
 from synthetic import SyntheticEEG
 
 SF = 250.0
@@ -229,20 +228,6 @@ def test_recording_not_processed_needs_no_sidecar(tmp_path):
     assert art2.BCmanual.tolist() == [False] * 3 + [True] + [False] * 4
 
 
-def test_legacy_rawapice_export_is_converted(tmp_path):
-    s = SyntheticEEG(32, duration=10, seed=2)
-    s.add_motion("Cz", onset=3.0, duration=1.0)
-    raw, truth = s.build()
-    r = quiet(RawAPICE, raw)
-    r.artifacts.BCT[:] = truth.mask
-    quiet(r.define_bcbt)
-    fname = tmp_path / "legacy_raw.fif"
-    quiet(r.export, fname)
-    raw2, art2 = quiet(read_raw_apice, fname)
-    np.testing.assert_array_equal(np.asarray(art2.BCT, bool), truth.mask)
-    assert not any(d in S.LEGACY_LABELS.values() for d in raw2.annotations.description)
-
-
 # ---------------------------------------------------------------- alignment
 def _check_shifted(art, art0, picks, start, n):
     np.testing.assert_array_equal(np.asarray(art.BCT, bool),
@@ -303,19 +288,19 @@ def test_align_errors_when_not_possible():
 
 
 # --------------------------------------------------------------- the step
-def test_detect_artifacts_on_plain_mne_matches_rawapice():
+def test_detect_artifacts_matches_the_reference():
     s = SyntheticEEG(32, duration=30, seed=5)
     s.add_motion("Cz", onset=8.0, duration=1.5)
     s.add_glitch(["Fz"], onset=20.0, duration=0.05)
     raw, truth = s.build()
-    r = quiet(RawAPICE, raw.copy())
-    quiet(r.detect_artifacts)
+    r = quiet(attach_artifacts, raw.copy())
+    quiet(reference_step, r, "detect_artifacts")
     raw2, art = quiet(detect_artifacts, raw.copy())
     assert not hasattr(raw2, "artifacts")
-    assert isinstance(raw2, mne.io.BaseRaw) and not isinstance(raw2, RawAPICE)
+    assert type(raw2) is type(raw)
     np.testing.assert_array_equal(np.asarray(art.BCT, bool), np.asarray(r.artifacts.BCT, bool))
     np.testing.assert_array_equal(np.asarray(art.BT, bool), np.asarray(r.artifacts.BT, bool))
-    # data untouched (up to rounding: some detectors subtract and add back, as in RawAPICE)
+    # data untouched (up to rounding: some detectors subtract and add back)
     np.testing.assert_allclose(raw2.get_data(), raw.get_data(), rtol=0, atol=1e-18)
     np.testing.assert_array_equal(_bad_samples_by_mne(raw2), np.asarray(art.BT, bool).ravel())
 
@@ -343,7 +328,7 @@ def test_detect_artifacts_keeps_user_changes_between_steps():
 def test_prepare_refuses_rawapice():
     s = SyntheticEEG(32, duration=5, seed=1)
     raw, _ = s.build()
-    r = quiet(RawAPICE, raw)
+    r = quiet(attach_artifacts, raw)
     with pytest.raises(TypeError):
         prepare(r)
 
@@ -359,7 +344,7 @@ def _cfgs():
     return seg, ch
 
 
-def test_raw_steps_on_plain_mne_match_rawapice(tmp_path):
+def test_raw_steps_match_the_reference(tmp_path):
     from apice import steps
     s = SyntheticEEG(32, duration=30, seed=7)
     s.add_flat("T8")
@@ -369,11 +354,11 @@ def test_raw_steps_on_plain_mne_match_rawapice(tmp_path):
     raw, _ = s.build()
     seg, ch = _cfgs()
 
-    r = quiet(RawAPICE, raw.copy())
-    for f, kw in [(r.detect_bad_channels, {}), (r.detect_glitches, {}), (r.correct_target_pca, {}),
-                  (r.detect_artifacts, {}), (r.correct_spline_segments, dict(cfg=seg)),
-                  (r.correct_spline_channels, dict(cfg=ch))]:
-        quiet(f, **kw)
+    r = quiet(attach_artifacts, raw.copy())
+    for name, kw in [("detect_bad_channels", {}), ("detect_glitches", {}), ("correct_target_pca", {}),
+                     ("detect_artifacts", {}), ("correct_spline_segments", dict(cfg=seg)),
+                     ("correct_spline_channels", dict(cfg=ch))]:
+        quiet(reference_step, r, name, **kw)
 
     p, art = raw.copy(), None
     for f, kw in [(steps.detect_bad_channels, {}), (steps.detect_glitches, {}),

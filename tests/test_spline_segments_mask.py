@@ -7,15 +7,14 @@ contaminated neighbours.
 
 import numpy as np
 
-from apice import RawAPICE
 from apice.artifacts_correction import _build_interpolation_matrix_spline
-from conftest import quiet
+from conftest import attach_artifacts, quiet
 from synthetic import SyntheticEEG
 
 
 def _raw():
     raw, _ = SyntheticEEG(32, duration=10, seed=0).build()   # 250 Hz
-    return quiet(RawAPICE, raw)
+    return quiet(attach_artifacts, raw)
 
 
 def test_no_interpolation_during_bad_time():

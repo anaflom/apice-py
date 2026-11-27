@@ -5,10 +5,9 @@ Bug-review findings #1, #10, #15, #21 and #24 (2026-11).
 
 import numpy as np
 
-from apice import RawAPICE
 from apice.artifacts_correction import (SegmentSphericalSplineInterpolation, _modify_rej,
                                         _splice_segments)
-from conftest import quiet
+from conftest import attach_artifacts, quiet
 from synthetic import SyntheticEEG
 
 
@@ -50,9 +49,9 @@ def test_segment_spline_without_save_corrected_keeps_bct():
     s = SyntheticEEG(32, duration=20, seed=1)
     s.add_motion("C3", onset=8.0, duration=1.0, radius=0.0)
     raw, truth = s.build()
-    r = quiet(RawAPICE, raw)
+    r = quiet(attach_artifacts, raw)
     r.artifacts.BCT[:] = truth.mask
-    quiet(r.define_bcbt)
+    quiet(r.artifacts.define_bcbt)
     before = np.asarray(r.artifacts.BCT).copy()
     assert before.any()
     quiet(SegmentSphericalSplineInterpolation(save_corrected=False).correct, r)
@@ -74,14 +73,13 @@ def test_target_pca_no_bad_epoch_on_epochs():
     """#24: all_epochs='no_bad_epoch' failed with the old (n,1,1) BE shape;
     the bad epoch must be left untouched."""
     import mne
-    from apice import EpochsAPICE
     from apice.artifacts_correction import TargetPCA
     rng = np.random.default_rng(3)
     n_ep, n_ch, n_s, sf = 4, 8, 500, 250.0
     data = rng.normal(0, 5e-6, (n_ep, n_ch, n_s))
     data[:, :, 200:212] += rng.normal(0, 1, (n_ch, 1)) * 100e-6     # shared artifact
     ep = mne.EpochsArray(data, mne.create_info(n_ch, sf, "eeg"), verbose="ERROR")
-    e = quiet(EpochsAPICE, ep)
+    e = quiet(attach_artifacts, ep)
     e.artifacts.BCT[:, :, 200:212] = True
     e.artifacts.BE[1] = True
     before = e._data.copy()

@@ -13,9 +13,8 @@ offset, so without realignment every segment edge would show a jump of about
 import numpy as np
 import pytest
 
-from apice import RawAPICE
 from apice.standard_conf import cfg_correction_spline_segments
-from conftest import quiet
+from conftest import attach_artifacts, quiet, step
 from synthetic import SyntheticEEG
 
 OFFSET = 200e-6  # >> sample-to-sample steps of the background
@@ -42,7 +41,7 @@ def _setup(placement, seed=0):
     corrupted = sorted({c for ev in truth.events for c in ev.channels})
     raw._data[corrupted] += OFFSET
 
-    r = quiet(RawAPICE, raw)
+    r = quiet(attach_artifacts, raw)
     r.artifacts.BCT[:] = truth.mask
     good_neighbour_edge = None
     if placement == "one_bad_boundary":
@@ -51,7 +50,7 @@ def _setup(placement, seed=0):
         bt_stop = ev.stop + int(0.5 * r.info["sfreq"])
         r.artifacts.BCT[:, ev.stop:bt_stop] = True
         good_neighbour_edge = "start"
-    quiet(r.define_bcbt)
+    quiet(r.artifacts.define_bcbt)
     return r, truth, corrupted, good_neighbour_edge
 
 
@@ -70,7 +69,7 @@ def test_spline_segments_no_edge_discontinuity(placement, method):
     before = r.get_data().copy()
     cfg = cfg_correction_spline_segments(parallelize_mode="channels", splice_method=method)
     cfg["n_jobs"] = 1
-    quiet(r.correct_spline_segments, cfg=cfg)
+    quiet(step, r, "correct_spline_segments", cfg=cfg)
     after = r.get_data()
     cct = np.asarray(r.artifacts.CCT, dtype=bool)
     bt = np.asarray(r.artifacts.BT, dtype=bool).ravel()
@@ -103,11 +102,11 @@ def test_spline_segments_no_edge_discontinuity(placement, method):
 
 def test_spline_segments_clean_data_untouched():
     raw, _ = SyntheticEEG(32, duration=10, seed=1).build()
-    r = quiet(RawAPICE, raw)
+    r = quiet(attach_artifacts, raw)
     before = r.get_data().copy()
     cfg = cfg_correction_spline_segments(parallelize_mode="channels")
     cfg["n_jobs"] = 1
-    quiet(r.correct_spline_segments, cfg=cfg)
+    quiet(step, r, "correct_spline_segments", cfg=cfg)
     np.testing.assert_array_equal(r.get_data(), before)
     assert not np.asarray(r.artifacts.CCT).any()
 
@@ -121,7 +120,7 @@ def test_spline_segments_method1_leaves_uncorrected_channels_untouched(placement
     # splicing alone: no drift correction (it filters every channel)
     cfg = cfg_correction_spline_segments(parallelize_mode="channels", splice_method=1, baseline=None)
     cfg["n_jobs"] = 1
-    quiet(r.correct_spline_segments, cfg=cfg)
+    quiet(step, r, "correct_spline_segments", cfg=cfg)
     after = r.get_data()
     cct = np.asarray(r.artifacts.CCT, dtype=bool)
     untouched = [ch for ch in range(len(r.ch_names)) if not cct[ch].any()]
@@ -131,7 +130,7 @@ def test_spline_segments_method1_leaves_uncorrected_channels_untouched(placement
     r2, *_ = _setup(placement)
     cfg["splice_method"] = "1_legacy_buggy"
     with pytest.warns(UserWarning, match="bug"):
-        quiet(r2.correct_spline_segments, cfg=cfg)
+        quiet(step, r2, "correct_spline_segments", cfg=cfg)
     assert np.abs(r2.get_data()[untouched] - before[untouched]).max() > 0
 
 
@@ -145,15 +144,15 @@ def test_drift_correction_inside_the_spline_segment_correction():
     cfg = cfg_correction_spline_segments(parallelize_mode="channels")
     cfg["n_jobs"] = 1
     assert cfg["baseline"] == {"method": "highpass", "l_freq": 0.1}
-    quiet(r.correct_spline_segments, cfg=cfg)
-    quiet(r_none.correct_spline_segments, cfg=dict(cfg, baseline=None))
+    quiet(step, r, "correct_spline_segments", cfg=cfg)
+    quiet(step, r_none, "correct_spline_segments", cfg=dict(cfg, baseline=None))
     quiet(Filter, r_none, l_freq=0.1, h_freq=None, n_jobs=1)          # former pipeline: filter after
     np.testing.assert_allclose(r.get_data(), r_none.get_data(), rtol=0, atol=1e-20)
     # nothing to correct: data untouched
     raw, _ = SyntheticEEG(32, duration=10, seed=1).build()
-    clean = quiet(RawAPICE, raw)
+    clean = quiet(attach_artifacts, raw)
     before = clean.get_data().copy()
-    quiet(clean.correct_spline_segments, cfg=cfg)
+    quiet(step, clean, "correct_spline_segments", cfg=cfg)
     np.testing.assert_array_equal(clean.get_data(), before)
     with pytest.raises(ValueError):
         from apice.artifacts_correction import SegmentSphericalSplineInterpolation

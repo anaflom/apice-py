@@ -8,12 +8,11 @@ import mne
 import numpy as np
 import pytest
 
-from apice import RawAPICE
 from apice.artifacts_detection import running_mean
 from apice.artifacts_rejection import ArtifactsConfiguration, run_algorithms
 from apice.ica import _fit_span, _picks_to_indices
 from apice.pipeline import convert_stim_channels_to_annotations, generate_metadata_for_epochs
-from conftest import quiet
+from conftest import attach_artifacts, quiet, step
 from synthetic import SyntheticEEG
 
 
@@ -62,18 +61,6 @@ def test_metadata_has_one_row_per_segmentation_event():
     assert md["resp/x"].notna().tolist() == [True, False, True, False]
 
 
-def test_raw_export_leaves_the_object_unchanged(tmp_path):
-    raw, _ = SyntheticEEG(32, duration=10, seed=0).build()
-    r = quiet(RawAPICE, raw)
-    r.artifacts.BCT[2, 100:200] = True
-    r.artifacts.BC[3, 0] = True
-    n_ann, bads = len(r.annotations), list(r.info["bads"])
-    quiet(r.export, tmp_path / "x-raw.fif", overwrite=True)
-    assert len(r.annotations) == n_ann and r.info["bads"] == bads
-    saved = mne.io.read_raw_fif(tmp_path / "x-raw.fif", verbose="ERROR")
-    assert "artifact" in set(saved.annotations.description)
-
-
 def test_ica_picks_given_as_a_type_string():
     info = mne.create_info(["E1", "E2", "EOG", "STI"], 100.0, ["eeg", "eeg", "eog", "stim"])
     raw = mne.io.RawArray(np.zeros((4, 100)), info, verbose="ERROR")
@@ -98,7 +85,7 @@ def test_running_mean_window_below_two_samples(N):
 
 def test_run_algorithms_does_not_modify_the_user_config():
     raw, _ = SyntheticEEG(32, duration=10, seed=0).build()
-    r = quiet(RawAPICE, raw)
+    r = quiet(attach_artifacts, raw)
     cfg = ArtifactsConfiguration()
     cfg.add_algorithm_group("g", max_loops=1, min_rejection=0, define_bcbt=False)
     cfg.add_algorithm("g", "Amplitude", {"thresh_type": "absolute", "thresh": 1.0}, algorithm_name="A")
@@ -110,7 +97,7 @@ def test_run_algorithms_does_not_modify_the_user_config():
 # ------------------------------------------- detection study (2026-11) bugs
 def _raw_apice():
     raw, _ = SyntheticEEG(32, duration=10, seed=0).build()
-    return quiet(RawAPICE, raw)
+    return quiet(attach_artifacts, raw)
 
 
 def test_zero_threshold_is_a_real_threshold():
@@ -131,5 +118,5 @@ def test_zero_threshold_is_a_real_threshold():
 def test_default_artifact_detection_config_exists():
     """detect_artifacts(cfg=None) / run_algorithms(cfg=None) loaded missing files."""
     r = _raw_apice()
-    quiet(r.detect_artifacts)
+    quiet(step, r, "detect_artifacts")
     quiet(run_algorithms, _raw_apice())

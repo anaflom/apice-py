@@ -7,11 +7,10 @@ import mne
 import numpy as np
 import pytest
 
-from apice import RawAPICE
 from apice.artifacts_rejection import ArtifactsConfiguration, run_algorithms
 from apice.filter import Filter
 from apice.pipeline import _normalize_evoked_by, get_stim_duration, preprocess_initial_steps
-from conftest import quiet
+from conftest import attach_artifacts, quiet
 from synthetic import SyntheticEEG
 
 
@@ -43,10 +42,10 @@ def test_lowpass_at_or_above_nyquist_is_skipped():
     np.testing.assert_array_equal(raw.get_data(), before)
 
 
-def test_initial_steps_apply_crop_and_pick_to_rawapice():
-    """Return values of crop/pick/resample were ignored, so they did nothing on RawAPICE."""
+def test_initial_steps_apply_crop_and_pick():
+    """Return values of crop/pick/resample were ignored (they did nothing on the former RawAPICE)."""
     raw, _ = SyntheticEEG(32, duration=20, seed=0).build()
-    r = quiet(RawAPICE, raw)
+    r = raw.copy().load_data()
     picks = r.ch_names[:20]
     out, _ = quiet(preprocess_initial_steps, r, picks=picks, crop_times=(2.0, 12.0),
                    resample_freq=125, l_freq=None, h_freq=None, create_report=False,
@@ -60,7 +59,7 @@ def _glitch_raw():
     s = SyntheticEEG(32, duration=20, seed=4)
     raw, _ = s.build()
     raw._data[5, 1000:1010] += 1e-3   # one clear 40 ms glitch
-    return quiet(RawAPICE, raw)
+    return quiet(attach_artifacts, raw)
 
 
 def test_detections_of_the_stopping_loop_are_kept():

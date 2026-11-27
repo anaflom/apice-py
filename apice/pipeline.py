@@ -25,7 +25,6 @@ from datetime import datetime, timezone
 import mne
 
 from apice.pipeline_utils import (SummaryPreprocessing, SummaryEpochs, StdOutLogger)
-from apice.data_structures import RawAPICE, EpochsAPICE
 from apice.artifacts_structure import ArtifactsRaw
 from apice.steps import read_raw_apice, save_raw_apice, save_epochs_apice
 from apice.utils import (get_onset_and_duration, get_cfg)
@@ -667,9 +666,8 @@ def preprocess_initial_steps(raw,
     if stim_channels_to_annotations and "stim" in np.unique(raw.get_channel_types()):
         convert_stim_channels_to_annotations(raw)
 
-    # Shape-changing methods: always use the returned object. MNE returns the
-    # same (modified) instance, while RawAPICE returns a new object and leaves
-    # itself untouched, so ignoring the return value silently did nothing.
+    # Shape-changing methods: always use the returned object (MNE returns the
+    # same, modified instance).
 
     # DROPPING ELECTRODES -----------------------------------------------------------------------------------------------
     if drop_electrodes is not None:
@@ -759,11 +757,8 @@ def preprocess_initial_steps(raw,
     if save_data:
         print("Saving initial preprocessed raw data")
         full_path = output_dir / (file_name + preprocessed_data_suffix + ".fif")
-        if isinstance(raw, RawAPICE):
-            raw.export(full_path, overwrite=True)
-        else:
-            # a plain MNE Raw: its export() writes other formats (EDF, BrainVision...)
-            raw.save(full_path, overwrite=True)
+        # a plain MNE Raw (its export() writes other formats: EDF, BrainVision...)
+        raw.save(full_path, overwrite=True)
 
     # Save configuration
     if save_cfg:
@@ -1028,13 +1023,9 @@ def preprocess_apice_default(raw,
 
     # ARTIFACT DETECTION AND CORRECTION -----------------------------------------------------------------------------
 
-    # Initialize artifacts structure (on a copy, as RawAPICE did: the caller's
-    # object is not corrected)
-    if isinstance(raw, RawAPICE):
-        raw, art = _split_apice(raw)
-    else:
-        raw = raw.copy().load_data()
-        art = ArtifactsRaw.from_raw(raw, **cfg_define_bcbt_raw)
+    # Initialize artifacts structure (on a copy: the caller's object is not corrected)
+    raw = raw.copy().load_data()
+    art = ArtifactsRaw.from_raw(raw, **cfg_define_bcbt_raw)
 
     if report is not None:
         try:
@@ -1232,22 +1223,6 @@ def preprocess_apice_default(raw,
     return raw, art, summary, report
 
 
-def _split_apice(inst):
-    """Plain MNE copy and the artifacts of a RawAPICE / EpochsAPICE (legacy input)."""
-    from apice import artifacts_sync as _s
-    art = inst.artifacts.copy()
-    if isinstance(inst, RawAPICE):
-        plain = mne.io.RawArray(inst._data.copy(), inst.info.copy(), inst.first_samp, verbose="ERROR")
-        plain.set_annotations(inst.annotations.copy())
-        art.first_samp = int(plain.first_samp)
-    else:
-        plain = mne.EpochsArray(inst.get_data().copy(), inst.info.copy(), events=inst.events.copy(),
-                                event_id=inst.event_id.copy(), tmin=inst.tmin, baseline=inst.baseline,
-                                metadata=inst.metadata, selection=inst.selection.copy(), verbose="ERROR")
-    art.export_to(plain)
-    return plain, art
-
-
 def segment_default_pipeline(raw,  
                    kwargs_events_from_annotations_for_segmentation, 
                    event_time_window,
@@ -1281,9 +1256,9 @@ def segment_default_pipeline(raw,
 
     Parameters
     ----------
-    raw : mne.io.Raw | RawAPICE
+    raw : mne.io.Raw
         Preprocessed raw object ready for segmentation (modified in place by
-        the filter). A RawAPICE is converted (legacy input).
+        the filter).
     kwargs_events_from_annotations_for_segmentation : dict
         Keyword arguments passed to ``mne.events_from_annotations`` for epoching.
     event_time_window : tuple[float, float]
@@ -1363,9 +1338,7 @@ def segment_default_pipeline(raw,
         raise TypeError("raw must be an instance of mne.io.Raw")
     
     # Artifacts of the continuous data
-    if isinstance(raw, RawAPICE):
-        raw, artifacts = _split_apice(raw)
-    elif artifacts is None:
+    if artifacts is None:
         artifacts = ArtifactsRaw.from_raw(raw)
     
     # Check that raw has a montage
@@ -1835,10 +1808,10 @@ def compute_epochs_and_evoked(raw,
 
     Parameters
     ----------
-    raw : mne.io.Raw | RawAPICE
+    raw : mne.io.Raw
         Preprocessed raw object containing annotations.
     artifacts : ArtifactsRaw | None, default=None
-        Artifacts of ``raw``; None: built from ``raw`` (or taken from a RawAPICE).
+        Artifacts of ``raw``; None: built from ``raw``.
     kwargs_events_from_annotations : dict, default={}
         Keyword arguments passed to ``mne.events_from_annotations``.
     metadata : pandas.DataFrame | None, default=None
@@ -1874,9 +1847,7 @@ def compute_epochs_and_evoked(raw,
         Updated summary object, or None when no summary was provided.
     """
     evoked_by = _normalize_evoked_by(evoked_by)
-    if isinstance(raw, RawAPICE):
-        raw, artifacts = _split_apice(raw)
-    elif artifacts is None:
+    if artifacts is None:
         artifacts = ArtifactsRaw.from_raw(raw)
 
     # get the configurations

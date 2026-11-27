@@ -19,8 +19,7 @@ Example::
     raw, art = detect_artifacts(raw, art, incorporate=dict(pattern="my_bad*", remove=True))
     save_raw_apice(raw, art, "sub-01_clean_raw.fif")
 
-``RawAPICE`` and the pipeline are unchanged; they will move to this API in a
-later step.
+The same steps are methods of ``ArtifactsRaw`` / ``ArtifactsEpochs``.
 """
 
 import warnings
@@ -55,7 +54,8 @@ def prepare(raw, artifacts=None, incorporate=None, verbose=True, **params):
     if not (isinstance(raw, mne.io.BaseRaw) or is_epochs):
         raise TypeError(f"Expected an mne.io.Raw or mne.Epochs, got {type(raw)}")
     if hasattr(raw, "artifacts"):
-        raise TypeError("prepare expects a plain MNE object, not a RawAPICE / EpochsAPICE")
+        raise TypeError("the MNE object carries an 'artifacts' attribute; pass the artifacts separately "
+                        "(delete the attribute)")
     if not raw.preload:
         raw.load_data()
     if artifacts is None:
@@ -64,7 +64,7 @@ def prepare(raw, artifacts=None, incorporate=None, verbose=True, **params):
             artifacts = _sync_ep.from_mne(raw, verbose=verbose, **params)
         else:
             artifacts = _sync.from_mne(raw, verbose=verbose, **params)
-        changed = True   # derive BC / BT once, as RawAPICE / EpochsAPICE at creation
+        changed = True   # derive BC / BT once for new artifacts
     else:
         changed = bool(artifacts.align_to(raw, verbose=verbose))
         changed = bool(artifacts.sync_from(raw, verbose=verbose)) or changed
@@ -315,7 +315,7 @@ def read_epochs_apice(fname, verbose=True, **params):
     rebuilt from ``info['bads']`` and the ``apice_bad`` / ``apice_reasons``
     metadata columns, with a warning when those columns show it is an APICE
     output (BCT, BT and the per-epoch bad channels are then lost). Epochs saved
-    by ``EpochsAPICE.export`` (``-artifacts.csv``) are read without loss.
+    by the former ``EpochsAPICE.export`` (``-artifacts.csv``) are read without loss.
 
     Returns
     -------
@@ -336,15 +336,7 @@ def read_epochs_apice(fname, verbose=True, **params):
             art.sync_from(epochs, verbose=verbose)
             return epochs, art
     elif legacy.exists():
-        from apice.io import load_epochapice
-        ep = load_epochapice(fname, verbose="ERROR")
-        art = ep.artifacts
-        from apice.artifacts_sync_epochs import init_layers
-        bcm = art.BCmanual.copy()
-        init_layers(art, epochs)
-        art.BCmanual = bcm
-        art.export_to(epochs)
-        return epochs, art
+        return epochs, _sync_ep.read_legacy_csv(epochs, legacy, verbose=verbose)
     elif epochs.metadata is not None and _sync_ep.BAD_COLUMN in epochs.metadata.columns:
         warnings.warn(f"no APICE sidecar file ({side.name}); artifacts rebuilt from info['bads'] and the "
                       "epochs metadata (channel-time masks and the rest are lost)", stacklevel=2)

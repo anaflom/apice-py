@@ -1164,7 +1164,7 @@ def _do_spherical_spline_interpolation(raw, distances_matrix, positions, adjacen
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Input recording object containing channel info and data.
     distances_matrix : numpy.ndarray
         Pairwise distance matrix between electrodes.
@@ -1347,7 +1347,7 @@ def _build_interpolation_matrix_spline(raw, min_good_time, min_intertime, mask_t
 
     Parameters
     ----------
-    raw : RawAPICE
+    raw : mne.io.Raw | mne.Epochs
         Input recording with artifact matrices.
     min_good_time : float
         Minimum good segment duration (seconds) to preserve.
@@ -1739,7 +1739,7 @@ class TargetPCA(ArtCorrection):
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Input object to correct in place.
 
         Returns
@@ -1786,7 +1786,7 @@ class TargetPCA(ArtCorrection):
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Input raw/epochs object.
         max_time : float, default=0.100
             Maximum segment duration in seconds for PCA correction.
@@ -2018,7 +2018,7 @@ class ChannelsSphericalSplineInterpolation(ArtCorrection):
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Input object to correct in place.
 
         Returns
@@ -2046,7 +2046,7 @@ class ChannelsSphericalSplineInterpolation(ArtCorrection):
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Input raw/epochs object.
         p : float
             Maximum proportion of bad channels to allow interpolation.
@@ -2221,7 +2221,7 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Input object to correct in place.
 
         Returns
@@ -2251,7 +2251,7 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
 
         Parameters
         ----------
-        raw : RawAPICE
+        raw : mne.io.Raw | mne.Epochs
             Input raw/epochs object.
 
         Returns

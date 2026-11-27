@@ -1,7 +1,7 @@
 """Behavioural tests of artifact detection against synthetic ground truth.
 
-Only the public ``RawAPICE`` API and the packaged default configurations are
-used; the tests read ``raw.artifacts.BCT`` / ``BC`` through small accessor
+Only the Artifacts steps and the packaged default configurations are used;
+the tests read ``raw.artifacts.BCT`` / ``BC`` through small accessor
 helpers so they only need updating in one place if the storage changes.
 
 Thresholds on recall / precision are deliberately loose: they guard against
@@ -12,9 +12,8 @@ fixture and printed at the end of the run.
 import numpy as np
 import pytest
 
-from apice import RawAPICE
 from apice.utils import get_cfg
-from conftest import quiet
+from conftest import attach_artifacts, quiet, step
 from synthetic import SyntheticEEG, sample_metrics
 
 MOTION_CFG = "detect_artifacts_motion_config.json"
@@ -31,11 +30,11 @@ def bad_channels(raw):
 
 
 def to_apice(raw):
-    return quiet(RawAPICE, raw)
+    return quiet(attach_artifacts, raw)
 
 
 def detect_motion(r):
-    quiet(r.detect_artifacts, cfg=get_cfg(None, MOTION_CFG))
+    quiet(step, r, "detect_artifacts", cfg=get_cfg(None, MOTION_CFG))
 
 
 # ---------------------------------------------------------------- bad channels
@@ -49,7 +48,7 @@ def test_bad_channels_found(n_channels, baseline):
     s.add_lowcorr(lowcorr)
     raw, truth = s.build()
     r = to_apice(raw)
-    quiet(r.detect_bad_channels)
+    quiet(step, r, "detect_bad_channels")
     found = bad_channels(r)
     for ch in truth.bad_channels:
         assert ch in found, f"{ch} not detected (found {found})"
@@ -65,7 +64,7 @@ def test_bad_channels_found(n_channels, baseline):
 def test_bad_channels_clean_data(n_channels, seed):
     raw, _ = SyntheticEEG(n_channels, duration=60, seed=seed).build()
     r = to_apice(raw)
-    quiet(r.detect_bad_channels)
+    quiet(step, r, "detect_bad_channels")
     assert len(bad_channels(r)) <= max(1, n_channels // 32)
 
 
@@ -75,7 +74,7 @@ def test_bad_channel_each_kind(kind):
     getattr(s, f"add_{kind}")("C4")
     raw, _ = s.build()
     r = to_apice(raw)
-    quiet(r.detect_bad_channels)
+    quiet(step, r, "detect_bad_channels")
     assert "C4" in bad_channels(r)
 
 
@@ -85,7 +84,7 @@ def test_bad_channels_low_density_runs():
     s.add_flat("Pz")
     raw, _ = s.build()
     r = to_apice(raw)
-    quiet(r.detect_bad_channels)
+    quiet(step, r, "detect_bad_channels")
     assert "Pz" in bad_channels(r)
 
 
@@ -105,7 +104,7 @@ def _glitch_sim(n_channels=32, seed=2):
 def test_glitch_detection(n_channels, baseline):
     raw, truth = _glitch_sim(n_channels).build()
     r = to_apice(raw)
-    quiet(r.detect_glitches)
+    quiet(step, r, "detect_glitches")
     m = baseline(f"glitch/{n_channels}ch", sample_metrics(bct(r), truth.mask))
     assert m["recall"] >= 0.8
     assert m["precision"] >= 0.02
@@ -118,7 +117,7 @@ def test_glitch_detection(n_channels, baseline):
 def test_glitch_detection_clean_fpr(baseline):
     raw, truth = SyntheticEEG(32, duration=60, seed=2).build()
     r = to_apice(raw)
-    quiet(r.detect_glitches)
+    quiet(step, r, "detect_glitches")
     m = baseline("glitch/clean-32ch", sample_metrics(bct(r), truth.mask))
     assert m["fpr"] <= 0.01
 

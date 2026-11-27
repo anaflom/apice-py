@@ -7,11 +7,11 @@ import mne
 import numpy as np
 import pytest
 
-from apice import EpochsAPICE, RawAPICE
-from apice import artifacts_sync_epochs as SE
 from apice.artifacts_structure import ArtifactsEpochs, ArtifactsRaw
 from apice.steps import read_epochs_apice, save_epochs_apice
-from conftest import quiet
+from apice import artifacts_sync_epochs as SE
+from apice import epochs_rejection as er
+from conftest import attach_artifacts, quiet, reference_step, step
 from synthetic import SyntheticEEG
 
 KW = dict(tmin=-0.2, tmax=0.8, baseline=None, preload=True, verbose="ERROR")
@@ -33,13 +33,14 @@ def _raw_and_events(seed=3, first_samp=0):
 
 
 def _both(seed=3, first_samp=0):
-    """The same detection and epoching through RawAPICE/EpochsAPICE and
-    through plain MNE objects + Artifacts methods."""
+    """The same detection and epoching through the reference (detectors and
+    epoching on objects with their artifacts attached, as the former
+    RawAPICE / EpochsAPICE did) and through the Artifacts methods."""
     raw, events = _raw_and_events(seed, first_samp)
-    r = quiet(RawAPICE, raw.copy())
-    quiet(r.detect_bad_channels)
-    quiet(r.detect_artifacts)
-    ep_old = quiet(r.segment_continuous_data, events, {"a": 1, "b": 2}, epoching_kwargs=KW)
+    r = quiet(attach_artifacts, raw.copy())
+    quiet(reference_step, r, "detect_bad_channels")
+    quiet(reference_step, r, "detect_artifacts")
+    ep_old = quiet(step, r, "segment_continuous_data", events, {"a": 1, "b": 2}, epoching_kwargs=KW)
 
     p = raw.copy()
     art = quiet(ArtifactsRaw.from_raw, p)
@@ -56,14 +57,14 @@ def _masks_equal(a_old, a_new):
 
 
 @pytest.mark.parametrize("first_samp", [0, 1234])
-def test_segment_and_rejection_match_epochsapice(first_samp):
+def test_segment_and_rejection_match_the_reference(first_samp):
     ep_old, ep, eart = _both(first_samp=first_samp)
-    assert isinstance(ep, mne.BaseEpochs) and not isinstance(ep, EpochsAPICE)
+    assert isinstance(ep, mne.BaseEpochs)
     assert not hasattr(ep, "artifacts")
     _masks_equal(ep_old.artifacts, eart)
     assert np.asarray(eart.BT, bool).any()
 
-    quiet(ep_old.define_bad_epochs)
+    quiet(er.define_bad_epochs, ep_old, ep_old.artifacts)
     quiet(eart.define_bad_epochs, ep)
     _masks_equal(ep_old.artifacts, eart)
     assert eart.rejection_reasons == ep_old.artifacts.rejection_reasons
@@ -72,7 +73,8 @@ def test_segment_and_rejection_match_epochsapice(first_samp):
     np.testing.assert_array_equal(ep.metadata[SE.BAD_COLUMN].to_numpy(), np.asarray(eart.BE, bool))
     assert ep.metadata[SE.REASONS_COLUMN].iloc[int(np.argmax(eart.BE))] != ""
 
-    quiet(ep_old.remove_bad_epochs)
+    ep_old.drop(er.epochs_to_remove(ep_old.artifacts), verbose="ERROR")
+    quiet(ep_old.artifacts.align_to, ep_old)
     quiet(eart.remove_bad_epochs, ep)
     np.testing.assert_array_equal(ep.selection, ep_old.selection)
     np.testing.assert_allclose(ep.get_data(), ep_old.get_data(), rtol=0, atol=1e-18)
@@ -183,17 +185,6 @@ def test_epochs_without_sidecar(tmp_path):
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         quiet(read_epochs_apice, f2)
-
-
-def test_legacy_epochsapice_export_is_read(tmp_path):
-    ep_old, _, _ = _both()
-    quiet(ep_old.define_bad_epochs)
-    fname = tmp_path / "old-epo.fif"
-    quiet(ep_old.export, fname)
-    ep2, art2 = quiet(read_epochs_apice, fname)
-    _masks_equal(ep_old.artifacts, art2)
-    assert art2.rejection_reasons == ep_old.artifacts.rejection_reasons
-    np.testing.assert_array_equal(ep2.metadata[SE.BAD_COLUMN].to_numpy(), np.asarray(ep_old.artifacts.BE, bool))
 
 
 def test_normalize_and_plots():

@@ -110,8 +110,8 @@ def compute_sme(
     the analytic formula (``n_iter=None``, ``SD / sqrt(N)``) gives the same
     value up to bootstrap noise and is much faster.
 
-    All epochs of ``epochs`` are used: with ``EpochsAPICE``, call
-    ``remove_bad_epochs()`` (or select the good epochs) first.
+    All epochs of ``epochs`` are used: drop the bad epochs first
+    (``artifacts.remove_bad_epochs(epochs)``, or select the good epochs).
 
     The score used here is the time-window mean amplitude, averaged across the
     time window defined by ``start`` and ``stop``. For per-channel mode each

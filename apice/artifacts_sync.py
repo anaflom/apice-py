@@ -26,7 +26,7 @@ import numpy as np
 import mne
 
 APICE_DESCRIPTION = "BAD_apice"
-LEGACY_LABELS = dict(bt="badtime", bct="artifact", cct="corrected")  # RawAPICE.export
+LEGACY_LABELS = dict(bt="badtime", bct="artifact", cct="corrected")  # former RawAPICE.export
 SIDECAR_SUFFIX = "-apice.npz"
 FORMAT_VERSION = 1
 
@@ -356,7 +356,7 @@ def incorporate(art, raw, pattern, source="manual", remove=False, verbose=True):
 def from_mne(raw, verbose=True, **params):
     """New ArtifactsRaw for ``raw`` from its ``info['bads']`` and APICE annotations.
 
-    ``info['bads']`` -> ``BCmanual``. Legacy RawAPICE labels ('artifact' ->
+    ``info['bads']`` -> ``BCmanual``. Labels of the former RawAPICE ('artifact' ->
     BCT, 'corrected' -> CCT, 'badtime' -> re-derived) are converted and removed
     from ``raw``. ``BAD_apice`` annotations found without a sidecar are kept as
     bad on all channels (their channel-time masks are lost). Other annotations

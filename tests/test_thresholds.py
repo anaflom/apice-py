@@ -7,7 +7,7 @@ import pytest
 
 from apice.artifacts_structure import ArtifactsRaw
 from apice.steps import read_raw_apice, save_raw_apice
-from conftest import quiet
+from conftest import attach_artifacts, quiet, reference_step
 from synthetic import SyntheticEEG
 
 
@@ -36,10 +36,9 @@ def test_record_stores_limits_and_does_not_change_detection():
         if e["rule"] == "per_channel":
             assert e["ch_names"] == r1.ch_names and len(e["t_u"]) == len(r1.ch_names)
         assert len(e["params_hash"]) == 12
-    # identical to a detection without storing (threshold_mode None, as RawAPICE)
-    from apice import RawAPICE
-    r = quiet(RawAPICE, raw.copy())
-    quiet(r.detect_artifacts)
+    # identical to a detection without storing (threshold_mode None: the detectors alone)
+    r = quiet(attach_artifacts, raw.copy())
+    quiet(reference_step, r, "detect_artifacts")
     np.testing.assert_array_equal(_detected(art), np.asarray(r.artifacts.BCT, bool))
     assert art.history[-1]["cfg"]["thresholds"] == "record"
 

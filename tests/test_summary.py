@@ -2,15 +2,14 @@
 
 import numpy as np
 
-from apice import RawAPICE
 from apice.pipeline_utils import SummaryPreprocessing
-from conftest import quiet
+from conftest import attach_artifacts, quiet
 from synthetic import SyntheticEEG
 
 
 def test_summary_reports_adaptive_splicing_counts(tmp_path):
     raw, _ = SyntheticEEG(32, duration=5, seed=0).build()
-    r = quiet(RawAPICE, raw)
+    r = quiet(attach_artifacts, raw)
     s = quiet(SummaryPreprocessing, tmp_path, "rec", try_loading=False)
     quiet(s.add_to_summary, "before", r)
     r.artifacts.splice_stats = {"step": 3, "no_step": 10, "undecidable": 2, "long": 4}
@@ -24,7 +23,7 @@ def test_summary_reports_adaptive_splicing_counts(tmp_path):
 def test_summary_loaded_without_new_columns(tmp_path):
     """Summaries written before these columns existed can still be extended."""
     raw, _ = SyntheticEEG(32, duration=5, seed=0).build()
-    r = quiet(RawAPICE, raw)
+    r = quiet(attach_artifacts, raw)
     s = quiet(SummaryPreprocessing, tmp_path, "rec", try_loading=False)
     s.summary_df = s.summary_df.drop(columns=["n_splice_steps", "n_splice_no_step", "n_splice_undecidable",
                                               "n_splice_long"])

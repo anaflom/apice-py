@@ -61,6 +61,69 @@ def quiet(func, *args, **kwargs):
         return func(*args, **kwargs)
 
 
+def attach_artifacts(inst, **params):
+    """Copy of an MNE Raw / Epochs with its Artifacts attached as ``.artifacts``.
+
+    For tests that call detectors, corrections or internal functions directly
+    (the Artifacts methods do the same attaching during a step). BC / BT are
+    derived once, as for new artifacts in a step."""
+    import mne
+    from apice.artifacts_structure import ArtifactsEpochs, ArtifactsRaw
+    x = inst.copy().load_data()
+    if isinstance(x, mne.io.BaseRaw):
+        art = ArtifactsRaw.from_raw(x, verbose=False, **params)
+    else:
+        art = ArtifactsEpochs.from_epochs(x, verbose=False, **params)
+    art.define_bcbt()
+    x.artifacts = art
+    return x
+
+
+def step(x, name, *args, **kwargs):
+    """Run the Artifacts method ``name`` (``detect_*``, ``correct_*``,
+    ``define_bad_epochs*``, ``remove_bad_epochs``, ...) on an object from
+    ``attach_artifacts``; the artifacts are detached during the call, as the
+    methods take a plain MNE object. ``'segment_continuous_data'`` (events,
+    event_id, epoching_kwargs) returns the epochs with their artifacts attached."""
+    art = x.artifacts
+    del x.artifacts
+    try:
+        if name == "segment_continuous_data":
+            events, event_id = args[:2]
+            kw = dict(kwargs.get("epoching_kwargs", args[2] if len(args) > 2 else {}))
+            ep, eart = art.segment(x, events, event_id, **kw)
+            ep.artifacts = eart
+            return ep
+        return getattr(art, name)(x, *args, **kwargs)
+    finally:
+        x.artifacts = art
+
+
+DETECT_CFG = dict(detect_bad_channels="detect_bad_channels_config.json",
+                  detect_glitches="detect_artifacts_glitches_config.json",
+                  detect_artifacts="detect_artifacts_motion_config.json")
+CORRECT_CFG = dict(correct_target_pca=("TargetPCA", "correction_target_pca_config.json"),
+                   correct_spline_segments=("SegmentSphericalSplineInterpolation",
+                                            "correction_spline_segments_config.json"),
+                   correct_spline_channels=("ChannelsSphericalSplineInterpolation",
+                                            "correction_spline_channels_config.json"))
+
+
+def reference_step(x, name, cfg=None):
+    """Reference for the Artifacts steps: what the former RawAPICE /
+    EpochsAPICE methods did, on an object from ``attach_artifacts``: run the
+    detectors (``run_algorithms``) or the correction class, then derive BC / BT."""
+    from apice.utils import get_cfg
+    if name in DETECT_CFG:
+        from apice.artifacts_rejection import run_algorithms
+        run_algorithms(x, get_cfg(cfg, DETECT_CFG[name]))
+    else:
+        import apice.artifacts_correction as AC
+        cls, cfg_name = CORRECT_CFG[name]
+        getattr(AC, cls)(**get_cfg(cfg, cfg_name)).correct(x)
+    x.artifacts.define_bcbt()
+
+
 @pytest.fixture
 def run_quiet():
     return quiet

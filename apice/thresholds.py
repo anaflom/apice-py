@@ -10,7 +10,7 @@ correction are kept and reused by the detection after it.
 Policy, set on the artifacts object during a detection step
 (``art.threshold_mode``):
 
-- ``None``: original behaviour (compute, nothing stored; ``RawAPICE``);
+- ``None``: original behaviour (compute, nothing stored; detectors called outside a step);
 - ``'record'`` / ``'recompute'``: compute the limits and store them (each call
   overwrites the entry of the same detector, so with loops the last loop's
   limits are kept; ``'recompute'`` is the explicit reset);

@@ -9,7 +9,7 @@ from mne_icalabel import label_components
 
 
 
-from apice.data_structures import RawAPICE
+from apice.artifacts_structure import ArtifactsRaw
 from apice.utils import get_cfg
 from apice.filter import Filter
 from apice.utils import get_cfg
@@ -482,19 +482,15 @@ def clean_ica(raw,
     # Detect artifacts to remove them before ICA
     print("\nDetecting artifacts and marking bad data for ICA fitting...")
     print("------------------------------------")
-    raw_ica_apice = raw.copy()
-    raw_ica_apice = RawAPICE(raw_ica_apice, **cfg_bcbt)
-    raw_ica_apice.run_algorithms(cfg_artifacts_detection, l_freq = l_freq_artifacts, h_freq = h_freq_artifacts)
-    raw_ica_apice.define_bcbt()
-
-    # Mark bad data before ICA so that it is not used for ICA decomposition
-    raw_ica_apice.annotate_bads(channels=True, times=True, data=False, corrected=False)
+    raw_ica = raw.copy().load_data()
+    art_ica = ArtifactsRaw.from_raw(raw_ica, **cfg_bcbt)
+    # detection; bad channels and bad times are exported to raw_ica
+    # (info['bads'], BAD_apice annotations), so they are not used for the ICA decomposition
+    art_ica.detect_artifacts(raw_ica, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts,
+                             h_freq=h_freq_artifacts)
 
     # Filter
-    Filter(raw_ica_apice, l_freq=l_freq_ica, h_freq=h_freq_ica) 
-
-    # Get the raw data in mne format for ICA fitting
-    raw_ica = raw_ica_apice.to_mne_raw()
+    Filter(raw_ica, l_freq=l_freq_ica, h_freq=h_freq_ica)
 
     # The original reference channels are flat in the original reference and likely detected as bad,
     # but they carry signal after average referencing and must be cleaned to re-reference back to them
@@ -529,7 +525,7 @@ def clean_ica(raw,
     # Create a figure to visualize the artifact structure
     if report is not None:
         try:
-            fig = raw_ica_apice.plot_artifact_structure(color_scheme='jet')    
+            fig = art_ica.plot_artifact_structure(color_scheme='jet')        
             report.add_figure(fig, "Artifacts Matrix", section="Raw Data ICA", replace=True)
             plt.close(fig)
         except Exception as e:
@@ -538,7 +534,7 @@ def clean_ica(raw,
     # Add topomap of bad electrodes
     if report is not None:
         try:
-            fig = raw_ica_apice.plot_percentage_of_bad_data_across_sensors()
+            fig = art_ica.plot_percentage_of_bad_data_across_sensors(raw_ica)
             report.add_figure(fig, "Bad data across electrodes", section="Raw Data ICA", replace=True)
             plt.close(fig)
         except Exception as e:
@@ -552,7 +548,7 @@ def clean_ica(raw,
     if n_components == 'auto':
         # samples not marked as bad, within the fitted span (start_fit/stop_fit
         # were ignored here, so the rule could allow too many components)
-        good = np.ravel(raw_ica_apice.artifacts.BT == False)
+        good = np.ravel(art_ica.BT == False)
         i0, i1 = _fit_span(raw_ica, start_fit, stop_fit)
         n_samples = int(good[i0:i1].sum())
         n_channels = len(picks_ica)

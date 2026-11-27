@@ -1345,8 +1345,8 @@ class ArtifactsEpochs(Artifacts):
         return self
 
     def normalize(self, epochs, **kwargs):
-        """Normalize the epoch data in place (see ``data_structures.normalize_epochs``)."""
-        from apice.data_structures import normalize_epochs
+        """Normalize the epoch data in place (see ``epochs_rejection.normalize_epochs``)."""
+        from apice.epochs_rejection import normalize_epochs
         self._step(epochs, lambda e: normalize_epochs(e, **kwargs), step="normalize", cfg=kwargs)
         return self
 
@@ -1455,8 +1455,8 @@ class ArtifactsEpochs(Artifacts):
         self.rejection_reasons = [set() for _ in range(self.n_epochs)]
 
     # -------------------------------------------------- keep masks in sync
-    # Used by EpochsAPICE after MNE operations that select epochs, channels
-    # or samples (bug review #11), so the masks always match the data.
+    # Used by align_to (apice.artifacts_sync_epochs) after MNE operations that
+    # select epochs, channels or samples, so the masks always match the data.
 
     def _select_epochs(self, idx):
         """Keep the epochs ``idx`` (indices into the current epochs)."""

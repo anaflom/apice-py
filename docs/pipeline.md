@@ -33,7 +33,7 @@
 
 3. [Data Structures](#3-data-structures)
    - [Plain MNE objects + Artifacts](#plain-mne-objects--artifacts)
-   - [RawAPICE / EpochsAPICE (former classes)](#rawapice--epochsapice-former-classes)
+   - [Former classes RawAPICE / EpochsAPICE](#former-classes-rawapice--epochsapice)
 4. [Artifact Structure Classes](#4-artifact-structure-classes)
 5. [Detection Algorithm Classes](#5-detection-algorithm-classes)
 6. [Configuration and Execution](#6-configuration-and-execution)
@@ -430,14 +430,22 @@ The pipeline (`run_preprocessing`, `preprocess_apice_default`,
 uses these objects and returns them as pairs: `raw, artifacts, summary,
 report` and `epochs, artifacts, evokeds, summary, report`.
 
-#### RawAPICE / EpochsAPICE (former classes)
+#### Former classes RawAPICE / EpochsAPICE
 
-`RawAPICE` and `EpochsAPICE` (in `apice/data_structures.py`) subclass
-`mne.io.RawArray` / `mne.EpochsArray` and hold the artifacts as an attribute.
-They are kept for existing scripts while the revision is completed and will be
-removed; the pipeline accepts them as input and converts them. Their
-bad-epoch criteria and plots call the same functions as `ArtifactsEpochs`
-(`apice/epochs_rejection.py`), so results are identical.
+`RawAPICE` and `EpochsAPICE` (subclasses of `mne.io.RawArray` /
+`mne.EpochsArray` holding the artifacts as an attribute) and the loaders
+`load_rawapice` / `load_epochapice` were removed in the 2026-11 revision.
+Their methods map as follows:
+
+| Former | Now |
+|--------|-----|
+| `RawAPICE(raw, **params)` | `ArtifactsRaw.from_raw(raw, **params)` (the Raw stays a plain MNE object) |
+| `raw.detect_*(cfg)`, `raw.correct_*(cfg)` | `art.detect_*(raw, cfg)`, `art.correct_*(raw, cfg)` |
+| `raw.segment_continuous_data(events, event_id, epoching_kwargs)` | `epochs, eart = art.segment(raw, events, event_id, **epoching_kwargs)` |
+| `epochs.define_bad_epochs*(...)`, `epochs.remove_bad_epochs()`, `epochs.normalize()` | `eart.define_bad_epochs*(epochs, ...)`, `eart.remove_bad_epochs(epochs)`, `eart.normalize(epochs)` |
+| `crop`, `pick`, `resample`, `drop`, epoch selection keeping the masks in step | plain MNE methods; `align_to` realigns the masks at the next APICE call |
+| `export`, `load_rawapice`, `load_epochapice` | `save_raw_apice` / `read_raw_apice`, `save_epochs_apice` / `read_epochs_apice` (files written by the former export are converted when read) |
+| `plot_*` | the same methods of `ArtifactsRaw` / `ArtifactsEpochs` (`plot_percentage_of_bad_data_across_sensors` takes the MNE object) |
 
 ---
 
@@ -447,8 +455,8 @@ The `Artifacts` base class (in `apice/artifacts_structure.py`) initialises and h
 
 | Class | Attached to | Extra attributes |
 |-------|-------------|-----------------|
-| `ArtifactsRaw` | a plain `mne.io.Raw` (or `RawAPICE.artifacts`) | BCT `(n_ch, n_s)`, BC `(n_ch, 1)`, BT `(1, n_s)`, CCT `(n_ch, n_s)`; layers `BCmanual`, `BCgood`, `BTgood`, `incorporated`; `history` |
-| `ArtifactsEpochs` | plain `mne.Epochs` (or `EpochsAPICE.artifacts`) | BCT, BC, BT, CCT per epoch + BE `(n_ep,)`, `rejection_reasons` (list of sets per epoch); layers `BCmanual`, `BCgood`, `BEmanual`, `BEgood`; `selection`; `history` |
+| `ArtifactsRaw` | a plain `mne.io.Raw` | BCT `(n_ch, n_s)`, BC `(n_ch, 1)`, BT `(1, n_s)`, CCT `(n_ch, n_s)`; layers `BCmanual`, `BCgood`, `BTgood`, `incorporated`; `history` |
+| `ArtifactsEpochs` | plain `mne.Epochs` | BCT, BC, BT, CCT per epoch + BE `(n_ep,)`, `rejection_reasons` (list of sets per epoch); layers `BCmanual`, `BCgood`, `BEmanual`, `BEgood`; `selection`; `history` |
 
 Common methods: `update_bc`, `update_bt`, `set_bc`, `set_bt`, `reset_bc`, `reset_bt`, `include_short_bad_segments`, `reject_short_good_segments`, `mask_bad_segments`, `define_bcbt`, `print_summary`.
 
@@ -605,7 +613,7 @@ All correction classes are in `apice/artifacts_correction.py` and inherit from `
 | `SegmentSphericalSplineInterpolation` | BCT segments where a minority of channels are bad | `p` (max bad-channel proportion, default 0.5), `min_intertime` (min bad-segment duration), `parallelize_mode` (`'auto'`, `'channels'`, `'segments'`) |
 | `ChannelsSphericalSplineInterpolation` | Globally bad channels (BC) for the whole recording or per epoch | `p` (max bad-channel proportion, default 0.3), `p_neighbors` (max bad-neighbour proportion, default 1) |
 
-Correction classes are invoked through `ArtifactsRaw.correct_target_pca(raw, cfg)`, `correct_spline_segments(raw, cfg)`, `correct_spline_channels(raw, cfg)` and `ArtifactsEpochs.correct_spline_channels(epochs, cfg)` (or the former `RawAPICE` / `EpochsAPICE` methods), which load parameters from JSON configuration files.
+Correction classes are invoked through `ArtifactsRaw.correct_target_pca(raw, cfg)`, `correct_spline_segments(raw, cfg)`, `correct_spline_channels(raw, cfg)` and `ArtifactsEpochs.correct_spline_channels(epochs, cfg)`, which load parameters from JSON configuration files.
 
 ---
 
@@ -621,8 +629,6 @@ All IO utilities are in `apice/io.py`.
 | `apice.steps.save_raw_apice(raw, art, fname)` | Export the marks to the Raw, save the `.fif` and the sidecar |
 | `apice.steps.read_epochs_apice(fname)` | Read an epochs `.fif` and its sidecar; returns `(epochs, ArtifactsEpochs)` (former `-artifacts.csv` converted) |
 | `apice.steps.save_epochs_apice(epochs, eart, fname)` | Export the marks to the epochs, save the `.fif` and the sidecar |
-| `load_rawapice(fname, ...)` | Former format: load a `.fif` written by `RawAPICE.export` as `RawAPICE` |
-| `load_epochapice(fname, ...)` | Former format: load epochs written by `EpochsAPICE.export` (`.csv` alongside) as `EpochsAPICE` |
 
 **Discovering files to process:**
 

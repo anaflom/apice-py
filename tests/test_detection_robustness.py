@@ -9,10 +9,9 @@ import mne
 import numpy as np
 import pytest
 
-from apice import EpochsAPICE, RawAPICE
 from apice.artifacts_detection import (Amplitude, ChannelCorr, CrossElectrodesOutlier,
                                        FlatChannel, Power, reject_data)
-from conftest import quiet
+from conftest import attach_artifacts, quiet
 from synthetic import SyntheticEEG
 
 
@@ -21,14 +20,14 @@ def make_raw(n_channels=32, duration=20.0, flat=None, seed=3):
     if flat is not None:
         s.add_flat(s.ch_names[flat], value=0.0)
     raw, _ = s.build()
-    return quiet(RawAPICE, raw)
+    return quiet(attach_artifacts, raw)
 
 
 def make_epochs(n_channels=32, duration=40.0, epoch_len=2.2, seed=3):
     s = SyntheticEEG(n_channels, duration=duration, seed=seed)
     raw, _ = s.build()
     ep = mne.make_fixed_length_epochs(raw, duration=epoch_len, preload=True, verbose=False)
-    return quiet(EpochsAPICE, ep)
+    return quiet(attach_artifacts, ep)
 
 
 def run(alg, inst):

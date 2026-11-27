@@ -158,8 +158,8 @@ class SummaryPreprocessing(Summary):
         overwrite : bool, default=False
             If True, replace an existing row for the same file and step.
         artifacts : ArtifactsRaw | None, default=None
-            Artifacts of ``raw`` (plain MNE object); None: ``raw.artifacts``
-            (RawAPICE), or NaN metrics when there are none.
+            Artifacts of ``raw``; None: ``raw.artifacts`` if attached, or NaN
+            metrics when there are none.
 
         Returns
         -------
@@ -271,7 +271,7 @@ class SummaryEpochs(Summary):
         overwrite : bool, default=False
             If True, replace an existing row for the same file and step.
         artifacts : ArtifactsEpochs | None, default=None
-            Artifacts of ``epochs`` (plain MNE object); None: ``epochs.artifacts``.
+            Artifacts of ``epochs``; None: ``epochs.artifacts`` if attached.
 
         Returns
         -------

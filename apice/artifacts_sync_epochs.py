@@ -256,7 +256,7 @@ def read(fname, epochs=None, verbose=True):
 
 # ------------------------------------------------------------ segmentation
 def segment(raw, art_raw, events, event_id, reject_by_annotation=False, verbose=True, **epoching_kwargs):
-    """Epoch ``raw`` and transfer its masks (as ``RawAPICE.segment_continuous_data``).
+    """Epoch ``raw`` and transfer its masks to the epochs.
 
     ``reject_by_annotation=False`` by default: the ``BAD_apice`` bad times of
     the Raw would otherwise make MNE drop the epochs at epoching; APICE marks
@@ -272,7 +272,7 @@ def segment(raw, art_raw, events, event_id, reject_by_annotation=False, verbose=
     offsets = np.round(epochs.times * sfreq_raw).astype(int)
     onsets = epochs.events[:, 0].astype(int) - int(raw.first_samp)
     n_raw = raw.n_times
-    art = ArtifactsEpochs(epochs)  # default epoch parameters, as EpochsAPICE
+    art = ArtifactsEpochs(epochs)  # default epoch parameters (define_bcbt_epochs_config.json)
     art.BCmanual = np.asarray(art_raw.BCmanual, bool).reshape(-1).copy()
     art.BCgood = np.asarray(art_raw.BCgood, bool).copy()
     bt_raw = np.asarray(art_raw.BT, bool).reshape(1, n_raw)
@@ -292,3 +292,43 @@ def segment(raw, art_raw, events, event_id, reject_by_annotation=False, verbose=
                                       **{k: str(v) for k, v in epoching_kwargs.items()}))]
     export(art, epochs)
     return epochs, art
+
+
+# ------------------------------------------------- former EpochsAPICE format
+def read_legacy_csv(epochs, csv_path, verbose=True):
+    """Artifacts of ``epochs`` from the ``-artifacts.csv`` file written by the
+    former ``EpochsAPICE.export`` (rows: epoch, ch_names, description in
+    artifact / corrected / badtime / badchannel / badepoch, onset, duration,
+    reason). The marks are exported to ``epochs``."""
+    from apice.artifacts_structure import ArtifactsEpochs
+    df = pd.read_csv(csv_path)
+    art = ArtifactsEpochs(epochs)
+    t = np.asarray(epochs.times, float)
+    dt = float(np.mean(np.diff(t)))
+    pos = {ch: i for i, ch in enumerate(epochs.ch_names)}
+
+    def span(rows):
+        a = np.round((rows["onset"].to_numpy() - t[0]) / dt).astype(int)
+        b = np.round((rows["onset"].to_numpy() + rows["duration"].to_numpy() - t[0]) / dt).astype(int)
+        return a, b
+
+    rows = df[df["description"] == "badchannel"]
+    for ep, ch in zip(rows["epoch"].astype(int), rows["ch_names"]):
+        art.BC[ep, pos[ch], :] = True
+    rows = df[df["description"] == "badtime"]
+    for ep, a, b in zip(rows["epoch"].astype(int), *span(rows)):
+        art.BT[ep, :, a:b] = True
+    for desc, target in (("artifact", art.BCT), ("corrected", art.CCT)):
+        rows = df[df["description"] == desc]
+        for ep, ch, a, b in zip(rows["epoch"].astype(int), rows["ch_names"], *span(rows)):
+            target[ep, pos[ch], a:b] = True
+    rows = df[df["description"] == "badepoch"]
+    for _, row in rows.iterrows():
+        ep = int(row["epoch"])
+        art.BE[ep] = True
+        r = row["reason"] if "reason" in df.columns else None
+        art.rejection_reasons[ep] = set(str(r).split(";")) if isinstance(r, str) and r else {"unknown"}
+    if verbose:
+        print(f"Converted the former APICE artifacts file {csv_path}")
+    export(art, epochs)
+    return art

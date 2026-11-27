@@ -347,8 +347,9 @@ def run_algorithms(raw, cfg: str | Path | dict = None, force_cfg=False, l_freq=N
 
     Parameters
     ----------
-    raw : RawAPICE | EpochsAPICE
-        Data object containing an ``artifacts`` attribute.
+    raw : mne.io.Raw | mne.Epochs
+        Data object with its ``ArtifactsRaw`` / ``ArtifactsEpochs`` attached as
+        ``artifacts`` (done by the Artifacts methods during a step).
     cfg : str | pathlib.Path | dict | None, default=None
         Configuration source. If ``None``, loads default JSON configuration.
     force_cfg : bool, default=False
@@ -360,7 +361,7 @@ def run_algorithms(raw, cfg: str | Path | dict = None, force_cfg=False, l_freq=N
 
     Returns
     -------
-    raw : RawAPICE | EpochsAPICE
+    raw : mne.io.Raw | mne.Epochs
         Input object with updated artifact masks.
 
     Raises
