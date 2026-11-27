@@ -84,11 +84,14 @@ def run_on_artifacts(inst, artifacts, func, step=None, cfg=None, verbose=True):
     """Generic step: prepare, run ``func(inst)`` (which may use ``artifacts``),
     record it in the history and export the marks. For steps that do not
     re-derive BC / BT (bad-epoch criteria, normalization, ...)."""
+    import time
     artifacts = prepare(inst, artifacts, verbose=verbose)
-    if step is not None:
-        _record(artifacts, step, cfg)
+    entry = _record(artifacts, step, cfg) if step is not None else None
+    t0 = time.time()
     func(inst)
     artifacts.export_to(inst)
+    if entry is not None:
+        entry["seconds"] = round(time.time() - t0, 1)
     return inst, artifacts
 
 
@@ -109,16 +112,63 @@ def _record(artifacts, step, cfg):
         cfg_rec = cfg
     except TypeError:
         cfg_rec = str(cfg)
-    artifacts.history.append(dict(step=step, cfg=cfg_rec, apice_version=_apice_version(),
-                                  time=datetime.now(timezone.utc).isoformat(timespec="seconds")))
+    entry = dict(step=step, cfg=cfg_rec, apice_version=_apice_version(),
+                 time=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+    artifacts.history.append(entry)
+    return entry
 
 
-def _with_artifacts(raw, artifacts, func):
+def _masks(art):
+    """Boolean copies of the masks used for the step statistics."""
+    import numpy as np
+    return {k: np.asarray(getattr(art, k), bool).copy() for k in ("BCT", "CCT", "BC", "BT")}
+
+
+def _pct(m):
+    import numpy as np
+    return round(float(np.mean(m)) * 100, 3) if np.size(m) else 0.0
+
+
+def _step_stats(art, before, after, inst):
+    """Statistics of one step for the reports (JSON-able): masks before / after,
+    and for corrections what was corrected and how much bad data it recovered."""
+    import numpy as np
+    sf = float(inst.info["sfreq"])
+    st = {f"{k}_{w}": _pct(m[k]) for w, m in (("before", before), ("after", after))
+          for k in ("BCT", "CCT", "BC", "BT")}
+    st["bad_channels_after"] = [c for c, b in zip(art.ch_names, np.asarray(after["BC"]).reshape(
+        -1, len(art.ch_names)).all(axis=0)) if b]
+    new_cct = after["CCT"] & ~before["CCT"]
+    if new_cct.any():
+        st["corrected_new_pct"] = _pct(new_cct)
+        st["recovered_pct"] = _pct(before["BCT"] & ~after["BCT"])
+        # corrected runs per channel (and epoch): number and total duration
+        x = new_cct.reshape(-1, new_cct.shape[-1])
+        d = np.diff(np.pad(x.astype(np.int8), ((0, 0), (1, 1))), axis=1)
+        n_runs = int((d == 1).sum())
+        st["corrected_segments"] = n_runs
+        st["corrected_segments_s"] = round(float(x.sum()) / sf, 3)
+        st["corrected_segment_median_s"] = round(float(np.median(
+            (np.where(d == -1)[1] - np.where(d == 1)[1]))) / sf, 3) if n_runs else 0.0
+        # channels corrected over (almost) all their samples: interpolated channels
+        frac = new_cct.reshape(-1, len(art.ch_names), new_cct.shape[-1]).mean(axis=(0, 2))
+        st["channels_interpolated"] = [c for c, f in zip(art.ch_names, frac) if f > 0.99]
+        st["channels_corrected"] = int((frac > 0).sum())
+    return st
+
+
+def _with_artifacts(raw, artifacts, func, entry=None):
     """Run ``func(raw)`` with ``artifacts`` attached as ``raw.artifacts`` (as the
-    detectors and corrections expect), then re-derive BC / BT and export."""
+    detectors and corrections expect), then re-derive BC / BT and export. With
+    ``entry`` (the history entry of the step), its statistics and duration are
+    recorded (``stats``, ``seconds``, and ``detectors`` for detections)."""
+    import time
     if getattr(artifacts, "_rederive", False):
         artifacts.define_bcbt()  # apply the user's changes / realignment before the step
     artifacts._rederive = False
+    before = _masks(artifacts) if entry is not None else None
+    t0 = time.time()
+    artifacts.detection_table = None
     raw.artifacts = artifacts
     try:
         func(raw)
@@ -126,6 +176,15 @@ def _with_artifacts(raw, artifacts, func):
         del raw.artifacts
     artifacts.define_bcbt()
     artifacts.export_to(raw)
+    if entry is not None:
+        entry["seconds"] = round(time.time() - t0, 1)
+        entry["stats"] = _step_stats(artifacts, before, _masks(artifacts), raw)
+        table = getattr(artifacts, "detection_table", None)
+        if table is not None:
+            entry["detectors"] = [{str(k): (None if v is None or (isinstance(v, float) and v != v) else
+                                           (v if isinstance(v, (int, float, bool, str)) else str(v)))
+                                   for k, v in row.items()} for row in table.to_dict("records")]
+    artifacts.detection_table = None
     return raw, artifacts
 
 
@@ -138,7 +197,7 @@ def _detect(raw, artifacts, step, cfg_name, cfg, l_freq, h_freq, incorporate, ve
         raise ValueError(f"thresholds must be one of {THRESHOLD_MODES}, got {thresholds!r}")
     artifacts = prepare(raw, artifacts, incorporate=incorporate, verbose=verbose)
     cfg = get_cfg(cfg, cfg_name)
-    _record(artifacts, step, dict(cfg=cfg, l_freq=l_freq, h_freq=h_freq, thresholds=thresholds))
+    entry = _record(artifacts, step, dict(cfg=cfg, l_freq=l_freq, h_freq=h_freq, thresholds=thresholds))
 
     def run(r):
         artifacts.threshold_mode = thresholds   # read by the relative detectors (apice.thresholds)
@@ -146,14 +205,14 @@ def _detect(raw, artifacts, step, cfg_name, cfg, l_freq, h_freq, incorporate, ve
             run_algorithms(r, cfg, l_freq=l_freq, h_freq=h_freq)
         finally:
             artifacts.threshold_mode = None
-    return _with_artifacts(raw, artifacts, run)
+    return _with_artifacts(raw, artifacts, run, entry)
 
 
 def _correct(raw, artifacts, step, cls, cfg_name, cfg, incorporate, verbose):
     artifacts = prepare(raw, artifacts, incorporate=incorporate, verbose=verbose)
     cfg = get_cfg(cfg, cfg_name)
-    _record(artifacts, step, cfg)
-    return _with_artifacts(raw, artifacts, lambda r: cls(**cfg).correct(r))
+    entry = _record(artifacts, step, cfg)
+    return _with_artifacts(raw, artifacts, lambda r: cls(**cfg).correct(r), entry)
 
 
 _DETECT_DOC = """{summary}

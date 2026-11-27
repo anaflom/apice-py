@@ -1,4 +1,0 @@
-file_id,step,n_epochs,n_remaining_epochs,n_rejected_epochs,length,%_corrected_data,%_bad_data,%_bad_channels,%_bad_times,%_bad_epochs
-test_recording-raw-preproc-raw,segmentation_Initial,42,41,0,2.2,4.04,19.8,3.38,19.79,0.0
-test_recording-raw-preproc-raw,segmentation_Final,42,41,10,2.2,5.85,17.98,0.02,19.79,24.39
-test_recording-raw-preproc-raw,segmentation_GoodEpochs,42,31,0,2.2,4.92,0.12,0.0,0.0,0.0

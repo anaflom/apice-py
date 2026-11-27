@@ -94,15 +94,20 @@ def resolve(art, ident, rule, ch_names, t_l, t_u):
         return r_l.copy(), r_u.copy()
     pos = {c: i for i, c in enumerate(rec["ch_names"])}
     out_l, out_u = np.array(t_l, float), np.array(t_u, float)
-    fresh = []
+    new, unusable = [], []
     for i, c in enumerate(ch_names):
         j = pos.get(c)
         if j is None or (np.isnan(r_l[j]) and np.isnan(r_u[j])):
             if not (np.isnan(out_l[i]) and np.isnan(out_u[i])):
-                fresh.append(c)
+                (new if j is None else unusable).append(c)
             continue
         out_l[i], out_u[i] = r_l[j], r_u[j]
-    if fresh:
-        warnings.warn(f"thresholds of '{k}': no stored limits for channels {fresh}; recomputed on the "
+    if new:
+        warnings.warn(f"thresholds of '{k}': no stored limits for channels {new}; recomputed on the "
                       "current data", stacklevel=4)
+    if unusable:
+        # expected: channels without usable data when the limits were stored (e.g. bad channels,
+        # interpolated since)
+        print(f"Thresholds of '{k}': channels {unusable} had no usable data when the limits were stored; "
+              "their limits are computed on the current data")
     return out_l, out_u

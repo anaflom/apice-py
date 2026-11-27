@@ -1,0 +1,4 @@
+file_id,step,n_events,n_dropped_mne,n_removed_bad,n_epochs,n_bad_epochs,n_good_epochs,length,%_corrected_data,%_bad_data,%_bad_channels,%_bad_times,%_bad_epochs
+test_recording-raw-preproc-raw,segmentation_Initial,42,1,0,41,0,41,2.2,4.04,19.8,3.38,19.79,0.0
+test_recording-raw-preproc-raw,segmentation_Final,42,1,0,41,10,31,2.2,5.85,17.98,0.02,19.79,24.39
+test_recording-raw-preproc-raw,segmentation_GoodEpochs,42,1,10,31,0,31,2.2,4.92,0.12,0.0,0.0,0.0

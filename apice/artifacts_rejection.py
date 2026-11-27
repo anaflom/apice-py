@@ -517,6 +517,9 @@ def run_algorithms(raw, cfg: str | Path | dict = None, force_cfg=False, l_freq=N
     if l_freq is not None or h_freq is not None:
         raw._data = data_org
                     
+    # kept for the reports (recorded in the history by the Artifacts steps)
+    raw.artifacts.detection_table = summary_table.table.copy()
+
     print("\nSummary of artifact rejection:")
     print("-"*30)
     print(summary_table)

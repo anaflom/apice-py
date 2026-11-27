@@ -43,6 +43,7 @@
 7. [Artifact Correction Classes](#7-artifact-correction-classes)
 8. [IO Functions](#8-io-functions)
 9. [ERP Statistics](#9-erp-statistics)
+10. [Reports and Summaries](#10-reports-and-summaries)
 
 ---
 
@@ -662,3 +663,42 @@ sme_roi = compute_sme(epochs, roi=['E55', 'E62', 'E79'],
 ```
 
 See the `compute_sme` docstring for full parameter descriptions.
+
+---
+
+### 10. Reports and Summaries
+
+Each preprocessed recording gets one HTML report (`reports/<name>-preproc-raw-report.html`; with
+`run_preprocessing` it also holds the initial steps and ICA) and each segmented recording another
+(`reports/<name>-epo.html`). Both start with an **APICE summary** section (`apice/report.py`), followed by the
+MNE views of the data (time series, PSD, artifact matrices, topographies, epochs, evoked responses).
+
+**Preprocessing summary** (`add_preprocessing_summary`):
+
+| Item | Content |
+|---|---|
+| Overview | recording; bad data, corrected data, bad times (s, segments) and bad channels at the end; thresholds after correction; APICE version; processing time |
+| Artifacts after each step | figure and table: % bad data, bad times, bad channels and corrected data after each step |
+| Processing steps | each APICE step with its duration, the masks after it, the threshold mode and the drift correction |
+| Where the rejection came from | per detection step and detector: loops run, % flagged in the first loop, % newly flagged (all loops), % total after; post-detection steps |
+| Corrections | per correction: % data corrected, corrected segments (number, duration, median), channels corrected, channels interpolated whole, bad data before -> after, bad data recovered, drift correction |
+| Bad channels | every channel bad at some step: why (bad-channel detection, too much bad data after a given step, manual), interpolated, bad at the end, % bad samples |
+| Thresholds | stored relative limits per detector (median [min, max] across channels), and whether the detection after correction reused them |
+| Changes made by the user | manual bad channels, channels / bad times marked good, incorporated annotations (if any) |
+
+**Epochs summary** (`add_epochs_summary`): counts (events, dropped by MNE, epochs, bad, good), epochs per
+condition, rejection reasons (single and combined), the epoch summary per step (figure and tables) and the
+channels interpolated per epoch.
+
+The tables come from the artifacts objects: every step records in `artifacts.history` (saved in the sidecar)
+its configuration, duration and statistics (`stats`: masks before / after; for corrections, corrected
+segments, channels and bad data recovered; `detectors`: the per-detector table of the detection). The
+functions of `apice.report` (`detectors_table`, `corrections_table`, `bad_channels_table`,
+`thresholds_table`, `history_table`, `epochs_per_condition`, `rejection_reasons_table`) return them as
+DataFrames.
+
+**Summary files** (`summary/<name>-summary-preproc.csv`, `summary/<name>-summary-epo.csv`): one row per step.
+Preprocessing: `%_corrected_data`, `%_bad_data`, `%_bad_channels`, `%_bad_times` and the splicing counts.
+Epochs: `n_events` (events epoched), `n_dropped_mne` (dropped by MNE, e.g. outside the data),
+`n_removed_bad` (bad epochs already removed), `n_epochs`, `n_bad_epochs`, `n_good_epochs`, the epoch length
+and the percentages, including `%_bad_epochs`.

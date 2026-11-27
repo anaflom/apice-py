@@ -208,13 +208,21 @@ class SummaryPreprocessing(Summary):
         self.summary_df.loc[len(self.summary_df)] = [row.get(c, np.nan) for c in self.summary_df.columns]
 
 class SummaryEpochs(Summary):
-    """Summary table specialized for segmented/epoched outputs."""
+    """Summary table specialized for segmented/epoched outputs.
+
+    Columns: ``n_events`` (events epoched, the length of ``drop_log``),
+    ``n_dropped_mne`` (epochs MNE dropped, e.g. outside the data),
+    ``n_removed_bad`` (bad epochs already removed), ``n_epochs`` (epochs in the
+    object), ``n_bad_epochs`` / ``n_good_epochs`` (among them), the epoch length
+    and the percentages of corrected / bad data, bad channels, bad times and bad
+    epochs.
+    """
 
     def __init__(self, 
                  output_folder, 
                  file_name,
                  file_id=None,
-                 outputfile_subfix="summary-epo.csv", 
+                 outputfile_subfix="-summary-epo.csv", 
                  try_loading=True,
                  ):
         """Initialize epochs summary storage.
@@ -227,14 +235,10 @@ class SummaryEpochs(Summary):
             Source filename used to derive the summary filename.
         file_id : str | None, default=None
             Custom file identifier. If None, derived from ``file_name``.
-        outputfile_subfix : str, default='summary-epo.csv'
+        outputfile_subfix : str, default='-summary-epo.csv'
             Filename suffix for the summary CSV.
         try_loading : bool, default=True
             If True, load an existing summary file if available.
-
-        Returns
-        -------
-        None
         """
         print("Initializing SummaryEpochs object")
         file_name = Path(file_name).stem
@@ -244,9 +248,12 @@ class SummaryEpochs(Summary):
                          columns=[
                              "file_id",
                              "step",
+                             "n_events",
+                             "n_dropped_mne",
+                             "n_removed_bad",
                              "n_epochs",
-                             "n_remaining_epochs",
-                             "n_rejected_epochs",
+                             "n_bad_epochs",
+                             "n_good_epochs",
                              "length", 
                              "%_corrected_data", 
                              "%_bad_data", 
@@ -272,45 +279,36 @@ class SummaryEpochs(Summary):
             If True, replace an existing row for the same file and step.
         artifacts : ArtifactsEpochs | None, default=None
             Artifacts of ``epochs``; None: ``epochs.artifacts`` if attached.
-
-        Returns
-        -------
-        None
         """
-        
         if not isinstance(epochs, BaseEpochs):
             raise TypeError("epochs must be an instance of mne.BaseEpochs")
-        
-        if any(((self.summary_df['file_id'] == self.file_id) & (self.summary_df['step'] == step))) and not overwrite:
+        exists = any((self.summary_df['file_id'] == self.file_id) & (self.summary_df['step'] == step))
+        if exists and not overwrite:
             print(f"File {self.file_id} and step {step} already exist in the summary. Use overwrite=True to overwrite the existing entry.")
             return
-        
-        if any(((self.summary_df['file_id'] == self.file_id) & (self.summary_df['step'] == step))) and overwrite:
+        if exists:
             self.remove_file_step_from_summary(self.file_id, step)
-        
-        length = epochs.times.max() - epochs.times.min()
-        drop_log = np.asarray(epochs.drop_log, dtype=list)
-        no_of_epochs = np.shape(drop_log)[0]
-        no_of_remaining_epochs = np.shape(epochs._data)[0]
+
+        drop_log = list(epochs.drop_log)
+        removed_bad = sum(1 for r in drop_log if "bad epoch" in r)
+        dropped_mne = sum(1 for r in drop_log if len(r) and "bad epoch" not in r)
         art = artifacts if artifacts is not None else getattr(epochs, 'artifacts', None)
+        row = dict(file_id=self.file_id, step=step, n_events=len(drop_log), n_dropped_mne=dropped_mne,
+                   n_removed_bad=removed_bad, n_epochs=len(epochs),
+                   length=float(epochs.times.max() - epochs.times.min()))
         if art is not None:
             be = art.bad_epochs() if hasattr(art, 'bad_epochs') else np.asarray(art.BE, bool)
-            corrected_data = np.round(np.sum(art.CCT) / np.size(art.CCT) * 100, 2)
-            bad_data = np.round(np.sum(art.BCT) / np.size(art.BCT) * 100, 2)
-            bad_channels = np.round(np.sum(art.BC) / np.size(art.BC) * 100, 2)
-            bad_times = np.round(np.sum(art.BT) / np.size(art.BT) * 100, 2)
-            bad_epochs = np.round(np.sum(be) / np.size(be) * 100, 2)
-            no_of_rejected_epochs = np.sum(be)
-        else:
-            corrected_data = np.nan
-            bad_data = np.nan
-            bad_channels = np.nan
-            bad_times = np.nan
-            bad_epochs = np.nan
-            no_of_rejected_epochs = np.nan
-        self.summary_df.loc[len(self.summary_df)] = [self.file_id, step, no_of_epochs, no_of_remaining_epochs, no_of_rejected_epochs,
-                                            length, corrected_data, bad_data, bad_channels, bad_times, bad_epochs]
-        
+            row.update({"n_bad_epochs": int(np.sum(be)), "n_good_epochs": int(len(be) - np.sum(be)),
+                        "%_corrected_data": np.round(np.mean(art.CCT) * 100, 2),
+                        "%_bad_data": np.round(np.mean(art.BCT) * 100, 2),
+                        "%_bad_channels": np.round(np.mean(art.BC) * 100, 2),
+                        "%_bad_times": np.round(np.mean(art.BT) * 100, 2),
+                        "%_bad_epochs": np.round(np.mean(be) * 100, 2) if len(be) else np.nan})
+        for col in row:
+            if col not in self.summary_df.columns:
+                self.summary_df[col] = np.nan
+        self.summary_df.loc[len(self.summary_df)] = [row.get(c, np.nan) for c in self.summary_df.columns]
+
 
 class StdOutLogger():
     """Redirect standard output to a log file during pipeline execution.

@@ -17,7 +17,6 @@ from datetime import datetime
 from tabulate import tabulate
 from datetime import timedelta
 import matplotlib.pyplot as plt
-import seaborn as sns
 
 from datetime import datetime, timezone
 
@@ -27,6 +26,7 @@ import mne
 from apice.pipeline_utils import (SummaryPreprocessing, SummaryEpochs, StdOutLogger)
 from apice.artifacts_structure import ArtifactsRaw
 from apice.steps import read_raw_apice, save_raw_apice, save_epochs_apice
+from apice.report import add_preprocessing_summary, add_epochs_summary, plot_steps
 from apice.utils import (get_onset_and_duration, get_cfg)
 from apice.filter import (Filter, ZapLine)
 from apice.ica import clean_ica
@@ -1014,7 +1014,7 @@ def preprocess_apice_default(raw,
         zap_worker = ZapLine(raw, fline=line_noise_freq, chunk_duration=30, n_jobs=n_jobs)
         raw, zap_fig = zap_worker.apply(raw)
         if report is not None:
-            report.add_figure(zap_fig, "ZapLine Spectral Power", section="Raw Data", replace=True)
+            report.add_figure(zap_fig, "ZapLine Spectral Power", section="Preprocess APICE - Raw Data", replace=True)
             plt.close(zap_fig)
 
     # Low pass filter
@@ -1124,7 +1124,7 @@ def preprocess_apice_default(raw,
             report.add_raw(raw, 
                             title="Preprocess APICE - Preprocessed Data", 
                             psd=False, 
-                            butterfly=True, 
+                            butterfly=4, 
                             scalings=50e-6, 
                             replace=True,
                             topomap_kwargs={"color_scheme": "jet"}
@@ -1168,13 +1168,15 @@ def preprocess_apice_default(raw,
         except Exception as e:
             print(f"Warning: Could not add preprocessed bad-data topomap to report: {e}")
 
-    # Add a plot showing the amount of rejected data
+    # Summary at the top of the report: overview, steps, rejection sources,
+    # corrections, bad channels, thresholds, changes made by the user
     if report is not None:
         try:
-            fig = plot_summary(summary.summary_df, metrics = ["%_corrected_data", "%_bad_data", "%_bad_channels", "%_bad_times"])
-            report.add_figure(fig, "Rejected Data Summary", section="Preprocess APICE - Preprocessed Data", replace=True)
+            add_preprocessing_summary(report, raw, art, summary.summary_df,
+                                      reference_channels=reference_channels,
+                                      thresholds_mode=thresholds_after_correction)
         except Exception as e:
-            print(f"Warning: Could not add preprocessed rejected-data summary to report: {e}")
+            print(f"Warning: Could not add the preprocessing summary to the report: {e}")
 
     # EXPORT DATA -----------------------------------------------------------------------------------------------
     
@@ -1506,13 +1508,13 @@ def segment_default_pipeline(raw,
         except Exception as e:
             print(f"Warning: Could not add epochs bad-data topomap to report: {e}")
 
-    # Add a plot showing the amount of rejected data
+    # Summary at the top of the report: counts, conditions, rejection reasons,
+    # steps, channels interpolated per epoch
     if report is not None:
         try:
-            fig = plot_summary(summary.summary_df, metrics = ["%_corrected_data", "%_bad_data", "%_bad_channels", "%_bad_times", "%_bad_epochs"])
-            report.add_figure(fig, "Rejected Data Summary", section="Epochs Good", replace=True)
+            add_epochs_summary(report, epochs, eart, summary.summary_df)
         except Exception as e:
-            print(f"Warning: Could not add rejected data summary to report: {e}")
+            print(f"Warning: Could not add the epochs summary to the report: {e}")
 
     # Add evokeds in the report
     if report is not None:
@@ -1926,20 +1928,6 @@ def compute_epochs_and_evoked(raw,
 
 
 
-def plot_summary(summary_df, metrics = ["%_corrected_data", "%_bad_data", "%_bad_channels", "%_bad_times"]):
-
-    preproc_df = summary_df.melt(id_vars='step', value_vars=metrics, var_name='metric', value_name='value')
-
-    # Do a bar plot using the metrics as hues for each preprocessing step
-    fig, ax = plt.subplots(figsize=(10, 6))
-    sns.barplot(data=preproc_df, x='step', y='value', hue='metric', ax=ax)
-    # draw vertical line to separate steps  
-    for i in range(len(preproc_df['step'].unique()) - 1):
-        ax.axvline(x=i + 0.5, color='gray', linestyle='--')
-    ax.set_title("Preprocessing Metrics by Step")
-    ax.set_ylabel("Percentage")
-    ax.set_xlabel("Preprocessing Step")
-    ax.legend(title="Metric")
-    ax.tick_params(axis='x', rotation=45)
-
-    return fig
+def plot_summary(summary_df, metrics=("%_corrected_data", "%_bad_data", "%_bad_channels", "%_bad_times")):
+    """Metrics of the summary table across the processing steps (see ``apice.report.plot_steps``)."""
+    return plot_steps(summary_df, metrics=tuple(metrics))
