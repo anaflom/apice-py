@@ -84,9 +84,10 @@ one pipeline step before migrating the others.
 ## 3. Integration with MNE (2026-11-27)
 
 Decided with the user: option 3 (A in the discussion); only bad channels and
-bad times are exported to MNE, everything else goes to a sidecar file; manual
-edits made in MNE are read back before every APICE step; deleting an APICE
-annotation means "this is good". Sections 3–7 were reviewed on 2026-11-27;
+bad times are exported to MNE, everything else goes to a sidecar file; before
+every APICE step, APICE checks which of its own marks were removed (deleting
+an APICE annotation means "this is good") and, when asked, incorporates
+annotations it did not generate (section 3.4). Sections 3–7 were reviewed on 2026-11-27;
 the points marked "decided" were settled then, the rest is the agreed plan.
 
 ### 3.1 Roles
@@ -98,8 +99,9 @@ the points marked "decided" were settled then, the rest is the agreed plan.
 | Sidecar file | `Artifacts` saved next to the `.fif` | APICE when it reloads a file |
 
 APICE functions take and return `(inst, artifacts)`. Every function starts
-with `artifacts.sync_from(inst)` (section 3.4, also re-aligns channels and
-times after any MNE operation, replacing today's overrides of MNE methods) and
+with `artifacts.align_to(inst)` (re-aligns channels and times after any MNE
+operation, replacing today's overrides of MNE methods) and
+`artifacts.sync_from(inst)` (section 3.4), and
 ends with `artifacts.export_to(inst)` (section 3.2). Users of the full
 pipeline do not see this; modular users can call any step on objects they
 edited in between.
@@ -123,7 +125,7 @@ edited in between.
 
 ### 3.3 Sidecar file
 
-- Saved next to the `.fif` with a matching name (e.g. `<name>_apice.h5`), and
+- Saved next to the `.fif` with a matching name (`<name>-apice.npz`, see 3.5), and
   loaded automatically when APICE reads the `.fif`.
 - Contents: BCT (run-length encoded or packed bits), the provenance layers,
   BE and reasons, thresholds, the configurations used, the APICE version, the
@@ -131,39 +133,122 @@ edited in between.
   belongs to (`ch_names`, `sfreq`, `first_samp`, `n_times`, file name), so a
   sidecar that does not match is refused.
 - **Missing or not matching**: APICE rebuilds a minimal `Artifacts` from
-  `info['bads']` and the annotations (APICE annotations recognised by
-  `extras['apice']`, others treated as manual) and warns that BCT, thresholds
-  and reasons are lost.
-- Format: HDF5 via `h5io` or `.npz` + `.json`, both acceptable; to be chosen
-  in the prototype.
+  `info['bads']` and its own annotations (recognised by `extras['apice']`)
+  and warns that BCT, thresholds and reasons are lost (see 3.5).
+- Format: `.npz` with packed bits and JSON metadata (chosen in the prototype;
+  HDF5 was also acceptable).
+- Decided (2026-11-27): **the sidecar is the preferred storage.** A second,
+  optional way saves everything in the `.fif` alone (to implement): the
+  channel-level masks as channel-specific annotations with labels that do not
+  start with `bad` (e.g. `APICE_bct`, `APICE_cct`, layer in `extras`), so MNE
+  keeps them but does not reject on them; thresholds and parameters as JSON in
+  the `extras` of one annotation. Caveat: many annotations (larger files,
+  slower plotting). On reading:
 
-### 3.4 Reading manual edits back (`sync_from`)
+  | Found | Result |
+  |---|---|
+  | `.fif` + sidecar | everything restored |
+  | `.fif` with the full APICE annotations | everything restored |
+  | `.fif` with only bad channels / bad-time annotations | rebuilt from them, with a **warning** that the channel-level masks, thresholds and the rest are lost |
+  | recording not processed by APICE | normal start, no warning |
 
-Before every step, the current `info['bads']` and `BAD*` annotations of the MNE
-object are compared with the snapshot of the last export:
+### 3.4 Changes made in MNE between steps
+
+Decided (2026-11-27, revised the same day): APICE must be able to (1)
+incorporate annotations it did not generate and (2) check whether marks it
+generated were removed. Nothing else is read from the annotations.
+
+**(2) APICE's own marks** (`sync_from`, before every step). The current
+`info['bads']` and the APICE annotations (recognised by `extras['apice']`, not
+by name) are compared with the snapshot of the last export:
 
 | Change found in the MNE object | Stored as |
 |---|---|
-| new bad channel in `info['bads']` | `BC_manual` |
-| channel removed from `info['bads']` that APICE had marked | `BC_good_manual` (this channel is good) |
-| new annotation starting with `bad` (any case), not from APICE | `BT_manual`; channel-specific ones (`ch_names`) go to a manual BCT layer |
-| APICE annotation deleted | `BT_good_manual` over its span |
-| APICE annotation shortened or moved | `BT_good_manual` over the removed part, `BT_manual` over the added part |
-| other annotations (stimuli, comments) | ignored |
+| `BAD_apice` annotation deleted | `BTgood` ("this is good") over its span |
+| `BAD_apice` annotation shortened or moved | `BTgood` over the removed part; the added part is incorporated as manual |
+| channel removed from `info['bads']` | `BCgood`, or out of `BCmanual` if it was a manual bad channel |
+| channel added to `info['bads']` | `BCmanual` |
 
-The derived views of section 1 then become
+**(1) Other annotations** (`incorporate_annotations(raw, pattern,
+source='manual', remove=False)`, called explicitly or through the
+`incorporate=` argument of a step). The annotations whose description matches
+`pattern` (shell-style, case insensitive, e.g. `'BAD_manual*'`, `'rater1_*'`)
+are added to BCT: whole-channel annotations on all channels, channel-specific
+ones on their channels; the marks are also recorded in
+`art.incorporated[source]` (provenance, saved in the sidecar). With
+`remove=True` the annotations are deleted from the Raw and APICE exports the
+resulting bad times itself as `BAD_apice`. Whether the description starts
+with `bad` is the user's choice: MNE rejects on such annotations while they
+stay in the Raw (and on channel-specific ones over all channels, see 3.5).
+Annotations that match no pattern are ignored by APICE; `sync_from` prints a
+note when some of them start with `bad`. Incorporation is one-way: deleting a
+kept annotation later does not undo it (delete the resulting `BAD_apice`
+annotation or edit `info['bads']` instead).
+
+The derived views of section 1 become
 
 ```
-BC = (f_BC(BCT, params) & ~BC_good_manual) | BC_manual | BC_<other sources>
-BT = (f_BT(BCT, params) & ~BT_good_manual) | BT_manual | BT_<other sources>
+BC = (f_BC(BCT, params) & ~BCgood) | BCmanual
+BT = f_BT(BCT, params) & ~BTgood
 ```
 
-so manual decisions survive every regeneration and are saved in the sidecar
-and, through the export, in the `.fif`. Without a snapshot (sidecar lost),
-deletions cannot be detected; additions still can.
+(incorporated marks are part of BCT), so the user's decisions survive every
+regeneration and are saved in the sidecar.
 
 Decided (2026-11-27): a "good" override only removes the BT / BC view; BCT
 keeps what the detectors found.
+
+Decided (2026-11-27): when the MNE object was changed between steps, the
+artifacts are realigned if possible (channels by name, time by absolute
+sample or by time after resampling) and an error is raised otherwise.
+
+### 3.5 Status: step 1 prototype (2026-11-27, branch `feature/architecture`)
+
+Implemented for continuous data (`ArtifactsRaw`); `RawAPICE`, `EpochsAPICE`
+and the pipeline are unchanged.
+
+- `apice/artifacts_sync.py`: `align`, `export`, `sync`, `incorporate`,
+  `from_mne`, `save` / `read` (sidecar), `apice_marks`,
+  `unread_bad_annotations`; `AlignmentError`.
+- `ArtifactsRaw` keeps its own `ch_names`, `first_samp`, `sfreq` and
+  `n_samples`, the layers `BCmanual`, `BCgood`, `BTgood`, `incorporated`
+  (dict by source), the export snapshot and an empty `thresholds` (step 4);
+  methods `align_to`, `export_to`, `sync_from`, `incorporate_annotations`,
+  `save`. `define_bcbt` applies the formulas above after deriving BC / BT (so
+  `RawAPICE`, whose layers are empty, behaves as before).
+- `apice/steps.py`: `prepare`, `detect_artifacts(raw, artifacts=None,
+  cfg=None, incorporate=None) -> (raw, artifacts)`, `read_raw_apice`,
+  `save_raw_apice`. The existing detectors run unchanged on a plain Raw (they
+  only use `_data`, `info`, `times`, `get_data` and `artifacts`, attached
+  during the step).
+- Realignment: dropped / picked / reordered / added channels, crop, resample
+  (a new sample is bad if any old sample in its span was bad). Errors: channels
+  both removed and added (possible rename); data beyond the masks' time range
+  (e.g. concatenated).
+- Sidecar: `<name>-apice.npz` (packed bits + JSON metadata, no extra
+  dependency; `<name>` = the `.fif` name without extension). A sidecar that
+  cannot be realigned to the `.fif` is ignored with a warning. Without it:
+  `info['bads']` -> `BCmanual`; `BAD_apice` annotations kept as bad on all
+  channels (BCT) and re-derived, with a warning that the channel-level masks
+  and the rest are lost; legacy `RawAPICE.export` labels (`artifact`,
+  `corrected`, `badtime`) converted (no loss). A recording APICE has not
+  processed needs no sidecar (no warning).
+- Not yet: the `.fif`-only storage (3.3); configurations used and APICE
+  version in the sidecar.
+- Tests: `tests/test_artifacts_sync.py` (24 tests).
+
+Found while testing:
+
+- **MNE skips a channel-specific bad annotation on all channels**
+  (`get_data(reject_by_annotation=...)`, epoching). This is why APICE does
+  not export BCT, and why incorporating with `remove=True` (or names not
+  starting with `bad`) is recommended for channel-specific marks.
+- Detection changes the data at rounding level (relative 1e-16), in
+  `RawAPICE` too (detectors subtract and add back); not a real change.
+
+Not yet done (later steps): epochs (BE, reasons to `metadata` / `drop_log`),
+the other pipeline steps, thresholds, migration of `RawAPICE` (then remove the
+xfail of `test_raw_roundtrip_bc_not_implied_by_bct`).
 
 ## 4. Thresholds as stored objects
 

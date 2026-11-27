@@ -776,8 +776,56 @@ class ArtifactsRaw(Artifacts):
         # Check if the raw object is an mne.io.BaseRaw object
         if not isinstance(raw,  mne.io.BaseRaw):
             raise ValueError("The raw object must be an instance of mne.io.BaseRaw.")
-        
+
         super().__init__(raw, **kwargs)
+        if hasattr(self, 'n_channels'):
+            # what the masks are tied to (own copies: raw.ch_names is the
+            # info's list and would change with the data)
+            self.ch_names = list(raw.ch_names)
+            self.first_samp = int(raw.first_samp)
+            self.times = np.asarray(raw.times).copy()
+            # provenance layers (docs/architecture_notes.md, sections 1 and 3)
+            from apice.artifacts_sync import init_layers
+            init_layers(self)
+
+    # ---- plain MNE objects (architecture step 1, see apice.artifacts_sync)
+    def align_to(self, raw, verbose=True):
+        """Realign the masks to ``raw`` after MNE operations (channels by name,
+        time by absolute sample). Raises ``AlignmentError`` when impossible."""
+        from apice.artifacts_sync import align
+        return align(self, raw, verbose=verbose)
+
+    def export_to(self, raw):
+        """Write BC to ``raw.info['bads']`` and BT to ``BAD_apice`` annotations."""
+        from apice.artifacts_sync import export
+        export(self, raw)
+
+    def sync_from(self, raw, verbose=True):
+        """Check what the user changed among APICE's marks in ``raw`` since the last export."""
+        from apice.artifacts_sync import sync
+        return sync(self, raw, verbose=verbose)
+
+    def save(self, fname, overwrite=False):
+        """Save the masks, layers and parameters to a sidecar file (.npz)."""
+        from apice.artifacts_sync import save
+        save(self, fname, overwrite=overwrite)
+
+    def incorporate_annotations(self, raw, pattern, source='manual', remove=False, verbose=True):
+        """Add annotations of ``raw`` matching ``pattern`` (fnmatch, case
+        insensitive) to BCT, recorded as ``source``; optionally remove them
+        from ``raw``. See ``apice.artifacts_sync.incorporate``."""
+        from apice.artifacts_sync import incorporate
+        return incorporate(self, raw, pattern, source=source, remove=remove, verbose=verbose)
+
+    def _apply_layers(self, bc, bt):
+        """BC = (derived & ~BCgood) | BCmanual; BT = derived & ~BTgood."""
+        bc = np.asarray(bc, bool).reshape(-1)
+        bt = np.asarray(bt, bool).reshape(-1)
+        if hasattr(self, 'BCgood'):
+            bc = (bc & ~self.BCgood) | np.asarray(self.BCmanual, bool).reshape(-1)
+        if hasattr(self, 'BTgood'):
+            bt = bt & ~self.BTgood
+        return bc, bt
 
     def update_bc(self, bc):
         """Merge a new bad-channel mask into ``BC``.
@@ -962,12 +1010,15 @@ class ArtifactsRaw(Artifacts):
         
         # Remove too short periods with non artifacts
         samples_limit = int(np.round(self.params['min_good_time']*self.sfreq))
-        bt, _ = reject_short_good_segments(bt, samples_limit, axis=1)      
-    
+        bt, _ = reject_short_good_segments(bt, samples_limit, axis=1)
+
+        # manual bad channels and "good" overrides (provenance layers)
+        bc, bt = self._apply_layers(bc, bt)
+
         # Update rejected data
         self.set_bc(bc)
         self.set_bt(bt)
-                    
+
         # Display rejected data
         self.display_rejected_data()
         print('\n\nSUMMARY: Artifacts')
