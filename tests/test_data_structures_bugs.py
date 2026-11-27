@@ -26,33 +26,38 @@ def synthetic_raw(duration=30.0, first_samp=0):
 
 
 # ---------------------------------------------------------------- #6
+# (annotation timing; now for annotations incorporated into the artifacts)
+def _incorporated(raw, desc):
+    from apice.artifacts_structure import ArtifactsRaw
+    art = quiet(ArtifactsRaw.from_raw, raw)
+    quiet(art.incorporate_annotations, raw, desc)
+    return np.asarray(art.BCT)
+
+
 @pytest.mark.parametrize("first_samp", [0, 1000])
 def test_annotations_without_meas_date_keep_their_samples(first_samp):
     raw = plain_raw(first_samp=first_samp)
     assert raw.info["meas_date"] is None
-    raw.set_annotations(mne.Annotations([500 / SF], [100 / SF], ["artifact"], ch_names=[["E3"]]))
-    r = quiet(attach_artifacts, raw)
-    bad = np.flatnonzero(np.asarray(r.artifacts.BCT)[3])
+    raw.set_annotations(mne.Annotations([500 / SF], [100 / SF], ["my_bad"], ch_names=[["E3"]]))
+    bad = np.flatnonzero(_incorporated(raw, "my_bad")[3])
     assert bad.min() == 500 and bad.max() == 599
 
 
 # ---------------------------------------------------------------- #19
-def test_artifact_annotation_without_channels_marks_all_channels():
+def test_annotation_without_channels_marks_all_channels():
     raw = plain_raw()
-    raw.set_annotations(mne.Annotations([2.0], [0.4], ["artifact"]))
-    r = quiet(attach_artifacts, raw)
-    bct = np.asarray(r.artifacts.BCT)
+    raw.set_annotations(mne.Annotations([2.0], [0.4], ["my_bad"]))
+    bct = _incorporated(raw, "my_bad")
     assert bct[:, 500:600].all()
     assert not bct[:, :500].any()
 
 
-def test_artifact_annotation_with_two_channels_marks_both():
+def test_annotation_with_two_channels_marks_both():
     raw = plain_raw()
-    raw.set_annotations(mne.Annotations([2.0], [0.4], ["corrected"], ch_names=[["E1", "E5"]]))
-    r = quiet(attach_artifacts, raw)
-    cct = np.asarray(r.artifacts.CCT)
-    assert cct[[1, 5], 500:600].all()
-    assert not cct[[0, 2, 3, 4, 6, 7]].any()
+    raw.set_annotations(mne.Annotations([2.0], [0.4], ["my_bad"], ch_names=[["E1", "E5"]]))
+    bct = _incorporated(raw, "my_bad")
+    assert bct[[1, 5], 500:600].all()
+    assert not bct[[0, 2, 3, 4, 6, 7]].any()
 
 
 # ---------------------------------------------------------------- #18

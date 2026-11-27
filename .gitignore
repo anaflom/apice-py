@@ -39,3 +39,5 @@ dist/
 .coverage
 .coverage.*
 htmlcov/
+# outputs of the tutorial notebook
+tutorial_outputs/

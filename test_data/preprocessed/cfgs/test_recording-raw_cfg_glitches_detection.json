@@ -18,10 +18,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "HugeAmplitudeAbsolute",
-                    "group_name": "huge_amplitude_abs",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             }
@@ -49,10 +46,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "HugeAmplitude",
-                    "group_name": "huge_artifacts",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             },
@@ -73,10 +67,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "HugeMaxChange500ms",
-                    "group_name": "huge_artifacts",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             },
@@ -84,10 +75,7 @@
                 "position": 3,
                 "class_name": "ShortBadSegments",
                 "parameters": {
-                    "time_limit": 0.1,
-                    "name": "ShortBadSegments_3",
-                    "group_name": "huge_artifacts",
-                    "update_artifacts": true
+                    "time_limit": 0.1
                 },
                 "post_detection": true
             },
@@ -95,10 +83,7 @@
                 "position": 4,
                 "class_name": "ShortGoodSegments",
                 "parameters": {
-                    "time_limit": 0.5,
-                    "name": "ShortGoodSegments_4",
-                    "group_name": "huge_artifacts",
-                    "update_artifacts": true
+                    "time_limit": 0.5
                 },
                 "post_detection": true
             },
@@ -106,10 +91,7 @@
                 "position": 5,
                 "class_name": "Mask",
                 "parameters": {
-                    "mask_length": 0.2,
-                    "name": "Mask_5",
-                    "group_name": "huge_artifacts",
-                    "update_artifacts": true
+                    "mask_length": 0.2
                 },
                 "post_detection": true
             },
@@ -117,10 +99,7 @@
                 "position": 6,
                 "class_name": "ShortGoodSegments",
                 "parameters": {
-                    "time_limit": 0.5,
-                    "name": "ShortGoodSegments_6",
-                    "group_name": "huge_artifacts",
-                    "update_artifacts": true
+                    "time_limit": 0.5
                 },
                 "post_detection": true
             }
@@ -150,10 +129,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "GlitchesMaxChange",
-                    "group_name": "glitches",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             },
@@ -161,10 +137,7 @@
                 "position": 2,
                 "class_name": "ShortBadSegments",
                 "parameters": {
-                    "time_limit": 0.01,
-                    "name": "ShortBadSegments_2",
-                    "group_name": "glitches",
-                    "update_artifacts": true
+                    "time_limit": 0.01
                 },
                 "post_detection": true
             }

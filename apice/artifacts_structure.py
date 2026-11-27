@@ -792,8 +792,8 @@ class ArtifactsRaw(Artifacts):
     @classmethod
     def from_raw(cls, raw, verbose=True, **params):
         """Artifacts for a plain MNE Raw: ``info['bads']`` -> manual bad
-        channels, ``BAD_apice`` annotations and legacy APICE labels read
-        (other annotations: see ``incorporate_annotations``)."""
+        channels, ``BAD_apice`` annotations read (other annotations: see
+        ``incorporate_annotations``)."""
         from apice.artifacts_sync import from_mne
         return from_mne(raw, verbose=verbose, **params)
 

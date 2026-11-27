@@ -97,7 +97,9 @@ def main():
         'iclabel_labels_to_exclude': ['eye blink', 'muscle artifact', 'heart beat', 'line noise', 'channel noise'], # List of ICLabel labels to consider as artifacts and exclude. The possible labels are: 'eye blink', 'eye movement', 'muscle artifact', 'heart beat', 'line noise', 'channel noise', 'other'. 
     }
    
-    # Filtering parameters for the APICE preprocessing steps (set to None to not apply band-pass filtering). L_FREQ_APICE should be set to a value >0 to apply the high-pass filtering in the APICE default pipeline, which is required for filtering after local artifacts correction steps.
+    # Filtering parameters for the APICE preprocessing steps (set to None to not apply band-pass filtering).
+    # L_FREQ_APICE (>0) is also the high-pass of the drift correction inside Target PCA and the segment-wise
+    # spline correction, unless CFG_TARGET_PCA / CFG_SPLINE_SEGMENTS set their own 'baseline'.
     L_FREQ_APICE = 0.10
     H_FREQ_APICE = None
     LINE_NOISE_FREQ_APICE = None
@@ -107,6 +109,11 @@ def main():
     # Set to None to not apply specific filtering for artifact detection and use the same filtered data as for the rest of preprocessing steps (i.e., l_freq, h_freq, etc.). 
     L_FREQ_ARTIFACTS = None
     H_FREQ_ARTIFACTS = None
+
+    # Relative thresholds of the artifact detection after the corrections:
+    # 'reuse' (default) applies those set by the artifact detection before the corrections;
+    # 'recompute' computes them again on the corrected data (original APICE behaviour).
+    THRESHOLDS_AFTER_CORRECTION = 'reuse'
 
     # Set to None to apply the default configuration.
     CFG_BAD_CHANNELS_DETECTION = None
@@ -166,6 +173,7 @@ def main():
         cfg_spline_segments=CFG_SPLINE_SEGMENTS,
         cfg_spline_channels=CFG_SPLINE_CHANNELS,
         n_jobs=N_JOBS,
+        thresholds_after_correction=THRESHOLDS_AFTER_CORRECTION,
         save_log=SAVE_LOG,
         save_report=SAVE_REPORT,
         save_summary=SAVE_SUMMARY,

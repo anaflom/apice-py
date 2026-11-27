@@ -178,9 +178,14 @@ python script_pipeline_segmentation.py
 
 This script calls `run_segmentation(...)` from `apice.pipeline` and can save epochs, evokeds, report, summary, and config files.
 
+Each preprocessed recording is saved as a `.fif` (bad channels in `info['bads']`, bad times as `BAD_apice`
+annotations, so plain MNE code uses them) plus a sidecar `<name>-apice.npz` with all artifact masks, provenance
+and the processing history; read both with `apice.read_raw_apice` / `apice.read_epochs_apice`.
+
 ### 3. Use APICE from your own Python code
 
-Check the example notebook `apice_tutorial.ipynb`
+The notebook `apice_tutorial.ipynb` shows the pipeline, single steps, manual edits and custom configurations
+(running it regenerates the example outputs in `test_data/`).
 
 ```python
 from apice.pipeline import run_preprocessing, run_segmentation
@@ -190,6 +195,25 @@ run_preprocessing(input_dir, output_dir, ...)
 
 # Run segmentation on preprocessed data
 run_segmentation(input_dir, output_dir, kwargs_events_from_annotations, event_time_window, ...)
+```
+
+Single APICE steps work on plain MNE objects; the artifact marks are kept in an `ArtifactsRaw` /
+`ArtifactsEpochs` object next to the data:
+
+```python
+import mne
+from apice import ArtifactsRaw, save_raw_apice
+
+raw = mne.io.read_raw_fif("sub-01_raw.fif", preload=True)
+art = ArtifactsRaw.from_raw(raw)
+art.detect_bad_channels(raw)          # only bad channels ...
+art.detect_artifacts(raw)             # ... or only artifact detection, corrections, etc.
+print(raw.info["bads"], art.history)
+save_raw_apice(raw, art, "sub-01-preproc-raw.fif")
+
+epochs, eart = art.segment(raw, events, event_id, tmin=-0.2, tmax=0.8, baseline=None)
+eart.define_bad_epochs(epochs)
+eart.remove_bad_epochs(epochs)
 ```
 
 ### 4. Customize pipeline configurations

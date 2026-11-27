@@ -1,7 +1,7 @@
 """Bad-epoch criteria, epoch normalization and epoch plots on (epochs, artifacts).
 
 Functions of an MNE epochs object and its ``ArtifactsEpochs``, called by the
-``ArtifactsEpochs`` methods (they were methods of the former ``EpochsAPICE``).
+``ArtifactsEpochs`` methods.
 """
 
 import numpy as np

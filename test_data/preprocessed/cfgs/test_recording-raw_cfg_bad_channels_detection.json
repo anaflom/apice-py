@@ -17,10 +17,7 @@
                     "time_window_step": 5,
                     "min_change": 1e-07,
                     "thresh": 5,
-                    "mask": 0,
-                    "name": "FlatChannel_1",
-                    "group_name": "bad_channels_basic",
-                    "update_artifacts": false
+                    "mask": 0
                 },
                 "post_detection": false
             },
@@ -35,10 +32,7 @@
                     "time_window_step": 5,
                     "top_channel_corr": 5,
                     "thresh": 0.4,
-                    "mask": 0,
-                    "name": "ChannelCorr_2",
-                    "group_name": "bad_channels_basic",
-                    "update_artifacts": false
+                    "mask": 0
                 },
                 "post_detection": false
             },
@@ -46,10 +40,7 @@
                 "position": 3,
                 "class_name": "ShortGoodSegments",
                 "parameters": {
-                    "time_limit": 5,
-                    "name": "ShortGoodSegments_3",
-                    "group_name": "bad_channels_basic",
-                    "update_artifacts": true
+                    "time_limit": 5
                 },
                 "post_detection": true
             },
@@ -57,10 +48,7 @@
                 "position": 4,
                 "class_name": "ShortBadSegments",
                 "parameters": {
-                    "time_limit": 0.5,
-                    "name": "ShortBadSegments_4",
-                    "group_name": "bad_channels_basic",
-                    "update_artifacts": true
+                    "time_limit": 0.5
                 },
                 "post_detection": true
             }
@@ -93,10 +81,7 @@
                     "remove_bct": true,
                     "remove_bt": true,
                     "remove_bc": true,
-                    "mask": 0,
-                    "name": "PowerHighFreq",
-                    "group_name": "bad_channels_power",
-                    "update_artifacts": false
+                    "mask": 0
                 },
                 "post_detection": false
             },
@@ -120,10 +105,7 @@
                     "remove_bct": true,
                     "remove_bt": true,
                     "remove_bc": true,
-                    "mask": 0,
-                    "name": "PowerLowFreq",
-                    "group_name": "bad_channels_power",
-                    "update_artifacts": false
+                    "mask": 0
                 },
                 "post_detection": false
             }
@@ -140,10 +122,7 @@
                 "position": 1,
                 "class_name": "ShortGoodSegments",
                 "parameters": {
-                    "time_limit": 1,
-                    "name": "ShortGoodSegments_1",
-                    "group_name": "bad_channels_modify",
-                    "update_artifacts": true
+                    "time_limit": 1
                 },
                 "post_detection": true
             },
@@ -151,10 +130,7 @@
                 "position": 2,
                 "class_name": "ShortBadSegments",
                 "parameters": {
-                    "time_limit": 0.5,
-                    "name": "ShortBadSegments_2",
-                    "group_name": "bad_channels_modify",
-                    "update_artifacts": true
+                    "time_limit": 0.5
                 },
                 "post_detection": true
             }

@@ -314,8 +314,7 @@ def read_epochs_apice(fname, verbose=True, **params):
     Without a sidecar (or one that cannot be realigned), the artifacts are
     rebuilt from ``info['bads']`` and the ``apice_bad`` / ``apice_reasons``
     metadata columns, with a warning when those columns show it is an APICE
-    output (BCT, BT and the per-epoch bad channels are then lost). Epochs saved
-    by the former ``EpochsAPICE.export`` (``-artifacts.csv``) are read without loss.
+    output (BCT, BT and the per-epoch bad channels are then lost).
 
     Returns
     -------
@@ -325,7 +324,6 @@ def read_epochs_apice(fname, verbose=True, **params):
     from apice import artifacts_sync_epochs as _sync_ep
     epochs = mne.read_epochs(fname, preload=True, verbose="ERROR")
     side = _sync.sidecar_path(fname)
-    legacy = Path(fname).with_name(Path(fname).stem + "-artifacts.csv")
     if side.exists():
         try:
             art = _sync_ep.read(side, epochs, verbose=verbose)
@@ -335,8 +333,6 @@ def read_epochs_apice(fname, verbose=True, **params):
         else:
             art.sync_from(epochs, verbose=verbose)
             return epochs, art
-    elif legacy.exists():
-        return epochs, _sync_ep.read_legacy_csv(epochs, legacy, verbose=verbose)
     elif epochs.metadata is not None and _sync_ep.BAD_COLUMN in epochs.metadata.columns:
         warnings.warn(f"no APICE sidecar file ({side.name}); artifacts rebuilt from info['bads'] and the "
                       "epochs metadata (channel-time masks and the rest are lost)", stacklevel=2)

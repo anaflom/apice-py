@@ -18,10 +18,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "HugeAmplitudeAbsolute",
-                    "group_name": "huge_amplitude_abs",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             }
@@ -49,10 +46,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "ArtifactsAmplitude",
-                    "group_name": "artifacts_amplitude",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             }
@@ -82,10 +76,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "MaxChange500ms",
-                    "group_name": "artifacts_maxchange500",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             }
@@ -115,10 +106,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "MaxChange100ms",
-                    "group_name": "artifacts_maxchange100",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             }
@@ -146,10 +134,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "ArtifactsAmplitudeAvgRef",
-                    "group_name": "artifacts_amplitude_avgref",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             }
@@ -179,10 +164,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "MaxChange500msAvgRef",
-                    "group_name": "artifacts_maxchange500_avgref",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             }
@@ -212,10 +194,7 @@
                     "mask": 0,
                     "remove_bct": true,
                     "remove_bt": true,
-                    "remove_bc": true,
-                    "name": "MaxChange100msAvgRef",
-                    "group_name": "artifacts_maxchange100_avgref",
-                    "update_artifacts": false
+                    "remove_bc": true
                 },
                 "post_detection": false
             }
@@ -232,10 +211,7 @@
                 "position": 1,
                 "class_name": "ShortBadSegments",
                 "parameters": {
-                    "time_limit": 0.02,
-                    "name": "VeryShortBadSegments",
-                    "group_name": "artifacts_modify",
-                    "update_artifacts": true
+                    "time_limit": 0.02
                 },
                 "post_detection": true
             },
@@ -243,10 +219,7 @@
                 "position": 2,
                 "class_name": "ShortGoodSegments",
                 "parameters": {
-                    "time_limit": 0.02,
-                    "name": "VeryShortGoodSegments",
-                    "group_name": "artifacts_modify",
-                    "update_artifacts": true
+                    "time_limit": 0.02
                 },
                 "post_detection": true
             },
@@ -254,10 +227,7 @@
                 "position": 3,
                 "class_name": "ShortBadSegments",
                 "parameters": {
-                    "time_limit": 0.05,
-                    "name": "ShortBadSegments",
-                    "group_name": "artifacts_modify",
-                    "update_artifacts": true
+                    "time_limit": 0.05
                 },
                 "post_detection": true
             },
@@ -265,10 +235,7 @@
                 "position": 4,
                 "class_name": "ShortGoodSegments",
                 "parameters": {
-                    "time_limit": 0.5,
-                    "name": "ShortGoodSegments",
-                    "group_name": "artifacts_modify",
-                    "update_artifacts": true
+                    "time_limit": 0.5
                 },
                 "post_detection": true
             }

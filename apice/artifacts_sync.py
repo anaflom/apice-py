@@ -26,7 +26,6 @@ import numpy as np
 import mne
 
 APICE_DESCRIPTION = "BAD_apice"
-LEGACY_LABELS = dict(bt="badtime", bct="artifact", cct="corrected")  # former RawAPICE.export
 SIDECAR_SUFFIX = "-apice.npz"
 FORMAT_VERSION = 1
 
@@ -111,7 +110,7 @@ def unread_bad_annotations(raw):
     """Descriptions of annotations starting with 'bad' that APICE did not generate
     (MNE rejects on them; APICE ignores them unless they are incorporated)."""
     return sorted({str(d) for _, _, d, _, e in _annotation_rows(raw)
-                   if is_bad_description(d) and not _is_apice(e) and d not in LEGACY_LABELS.values()})
+                   if is_bad_description(d) and not _is_apice(e)})
 
 
 def init_layers(art):
@@ -356,32 +355,11 @@ def incorporate(art, raw, pattern, source="manual", remove=False, verbose=True):
 def from_mne(raw, verbose=True, **params):
     """New ArtifactsRaw for ``raw`` from its ``info['bads']`` and APICE annotations.
 
-    ``info['bads']`` -> ``BCmanual``. Labels of the former RawAPICE ('artifact' ->
-    BCT, 'corrected' -> CCT, 'badtime' -> re-derived) are converted and removed
-    from ``raw``. ``BAD_apice`` annotations found without a sidecar are kept as
-    bad on all channels (their channel-time masks are lost). Other annotations
-    are not read (see ``incorporate``)."""
+    ``info['bads']`` -> ``BCmanual``. ``BAD_apice`` annotations found without a
+    sidecar are kept as bad on all channels (their channel-time masks are lost).
+    Other annotations are not read (see ``incorporate``)."""
     from apice.artifacts_structure import ArtifactsRaw
     art = ArtifactsRaw(raw, **params)
-    chs = list(raw.ch_names)
-    rows, legacy = [], 0
-    for r in _annotation_rows(raw):
-        onset, dur, desc, ach, _ = r
-        if desc in (LEGACY_LABELS["bct"], LEGACY_LABELS["cct"]):
-            s, e = _annotation_samples(raw, [onset], [dur])
-            idx = [chs.index(c) for c in ach if c in chs] if len(ach) else list(range(len(chs)))
-            target = art.BCT if desc == LEGACY_LABELS["bct"] else art.CCT
-            target[idx, int(s[0]):int(e[0])] = True
-            legacy += 1
-        elif desc == LEGACY_LABELS["bt"]:
-            legacy += 1
-        else:
-            rows.append(r)
-    if legacy:
-        _replace_rows(raw, rows)
-        if verbose:
-            print(f"Converted {legacy} legacy APICE annotations ('{LEGACY_LABELS['bct']}', "
-                  f"'{LEGACY_LABELS['cct']}', '{LEGACY_LABELS['bt']}')")
     apice = apice_marks(raw)
     if apice.any():
         art.BCT[:, apice] = True

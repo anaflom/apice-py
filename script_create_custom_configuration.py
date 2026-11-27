@@ -75,6 +75,19 @@ def main():
 
     # ============================================================================================
     # %% Artifact correction
+    # Target PCA and the segment-wise spline splice the corrected segments to the data around them
+    # and then correct the drifts the splicing leaves:
+    # - splice_method: 1 (default; per channel, only the channels corrected at each segment boundary),
+    #   'adaptive', 'trend', None (no splicing); '1_legacy_buggy' = the original APICE method 1, for
+    #   comparison only (it also shifts channels that were not corrected).
+    # - splice_max_gap: corrected segments longer than this (s) are only aligned at their edges and do not
+    #   shift the data after them (None: no limit).
+    # - splice_undecidable / splice_step_k: only used by splice_method='adaptive'.
+    # - baseline: drift correction after the correction and its splicing (continuous data only, only if
+    #   something was corrected): {'method': 'highpass', 'l_freq': 0.1} (default) or None (none).
+    #   Note: preprocess_apice_default / run_preprocessing use the baseline of a configuration given to them;
+    #   only when no configuration (or one without 'baseline') is given do they use their own l_freq.
+    BASELINE = {'method': 'highpass', 'l_freq': 0.1}
     cfg_correction_target_pca(
         max_time=0.125,
         components_to_remove=None,
@@ -84,6 +97,10 @@ def main():
         all_channel='no_bad_channel',
         all_epochs='all',
         splice_method=1,
+        splice_max_gap=1.0,
+        splice_undecidable='method1',
+        splice_step_k=2.5,
+        baseline=BASELINE,
         save_corrected=True,
         filename=Path(OUTPUT_DIR) / 'correction_target_pca_config.json',
     )
@@ -95,10 +112,15 @@ def main():
         mask_time=0.100,
         min_segment_time=0.250,
         splice_method=1,
+        splice_max_gap=1.0,
+        splice_undecidable='method1',
+        splice_step_k=2.5,
+        baseline=BASELINE,
         parallelize_mode='auto',
         save_corrected=True,
         filename=Path(OUTPUT_DIR) / 'correction_spline_segments_config.json',
     )
+    # The channel-wise spline interpolates whole channels: no splicing, no drift correction.
     cfg_correction_spline_channels(
         p=0.4,
         p_neighbors=1,

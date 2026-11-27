@@ -392,9 +392,7 @@ provenance layers, rejection reasons, parameters and the processing history
 `read_epochs_apice` read it with the `.fif`; without it the artifacts are
 rebuilt from `info['bads']`, the `BAD_apice` annotations and the epochs
 metadata, with a warning that the channel-level masks are lost. Files written
-by the former `RawAPICE.export` / `EpochsAPICE.export` (`badtime` /
-`artifact` / `corrected` annotations, `-artifacts.csv`) are converted without
-loss.
+by the former `RawAPICE.export` / `EpochsAPICE.export` are not read.
 
 **User changes between steps** (checked against what APICE exported last):
 
@@ -444,7 +442,7 @@ Their methods map as follows:
 | `raw.segment_continuous_data(events, event_id, epoching_kwargs)` | `epochs, eart = art.segment(raw, events, event_id, **epoching_kwargs)` |
 | `epochs.define_bad_epochs*(...)`, `epochs.remove_bad_epochs()`, `epochs.normalize()` | `eart.define_bad_epochs*(epochs, ...)`, `eart.remove_bad_epochs(epochs)`, `eart.normalize(epochs)` |
 | `crop`, `pick`, `resample`, `drop`, epoch selection keeping the masks in step | plain MNE methods; `align_to` realigns the masks at the next APICE call |
-| `export`, `load_rawapice`, `load_epochapice` | `save_raw_apice` / `read_raw_apice`, `save_epochs_apice` / `read_epochs_apice` (files written by the former export are converted when read) |
+| `export`, `load_rawapice`, `load_epochapice` | `save_raw_apice` / `read_raw_apice`, `save_epochs_apice` / `read_epochs_apice` (files written by the former export are not read) |
 | `plot_*` | the same methods of `ArtifactsRaw` / `ArtifactsEpochs` (`plot_percentage_of_bad_data_across_sensors` takes the MNE object) |
 
 ---
@@ -625,9 +623,9 @@ All IO utilities are in `apice/io.py`.
 
 | Function | Purpose |
 |----------|---------|
-| `apice.steps.read_raw_apice(fname)` | Read a `.fif` and its sidecar; returns `(raw, ArtifactsRaw)` (former formats converted) |
+| `apice.steps.read_raw_apice(fname)` | Read a `.fif` and its sidecar; returns `(raw, ArtifactsRaw)` |
 | `apice.steps.save_raw_apice(raw, art, fname)` | Export the marks to the Raw, save the `.fif` and the sidecar |
-| `apice.steps.read_epochs_apice(fname)` | Read an epochs `.fif` and its sidecar; returns `(epochs, ArtifactsEpochs)` (former `-artifacts.csv` converted) |
+| `apice.steps.read_epochs_apice(fname)` | Read an epochs `.fif` and its sidecar; returns `(epochs, ArtifactsEpochs)` |
 | `apice.steps.save_epochs_apice(epochs, eart, fname)` | Export the marks to the epochs, save the `.fif` and the sidecar |
 
 **Discovering files to process:**

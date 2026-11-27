@@ -368,10 +368,9 @@ and `apice.io.load_rawapice` / `load_epochapice` are removed;
 `normalize_epochs` moved to `apice/epochs_rejection.py`. ICA marks the bad
 data before fitting with `ArtifactsRaw.detect_artifacts` (bad times exported as
 `BAD_apice` annotations instead of `badtime`; both are skipped by MNE).
-Files written by the former classes are still read: the Raw annotations
-`artifact` / `corrected` / `badtime` by `ArtifactsRaw.from_raw`, the epochs
-`-artifacts.csv` by `artifacts_sync_epochs.read_legacy_csv` (both through
-`read_raw_apice` / `read_epochs_apice`). The package exports `ArtifactsRaw`,
+Files written by the former classes are not read (decided 2026-11-27: no
+compatibility needed; the former pipeline outputs were used only by the
+user and collaborators; the readers added first were removed). The package exports `ArtifactsRaw`,
 `ArtifactsEpochs`, `read_*_apice`, `save_*_apice`, `run_preprocessing`,
 `run_segmentation`, `compute_sme`.
 
@@ -381,8 +380,7 @@ Artifacts method on them; `conftest.reference_step` (detectors or correction
 class, then `define_bcbt`, as the former methods did) is the reference for
 the Artifacts steps. The former xfail
 `test_raw_roundtrip_bc_not_implied_by_bct` now passes (manual bad channels
-survive saving and reloading). Not updated: `apice_tutorial.ipynb` and the
-example outputs in `test_data/` (former format, still readable).
+survive saving and reloading).
 
 ## 4. Thresholds as stored objects
 
