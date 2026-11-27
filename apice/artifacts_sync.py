@@ -124,6 +124,7 @@ def init_layers(art):
     art.snapshot_bads = None      # info['bads'] after the last export
     art.snapshot_apice = None     # samples covered by APICE annotations after the last export
     art.thresholds = {}           # architecture step 4
+    art.history = []              # steps run: step, cfg, apice_version, time
 
 
 # --------------------------------------------------------------- alignment
@@ -414,7 +415,7 @@ def save(art, fname, overwrite=False):
         arrays["snapshot_apice"] = art.snapshot_apice
     meta = dict(format_version=FORMAT_VERSION, identity=artifacts_identity(art),
                 params=art.params, incorporated=sources, snapshot_bads=art.snapshot_bads,
-                thresholds=art.thresholds,
+                thresholds=art.thresholds, history=getattr(art, "history", []),
                 shapes={k: list(np.shape(v)) for k, v in arrays.items()})
     packed = {k: np.packbits(np.asarray(v, bool).ravel()) for k, v in arrays.items()}
     with open(fname, "wb") as f:
@@ -451,6 +452,7 @@ def read(fname, raw=None, verbose=True):
     art.snapshot_apice = arr.get("snapshot_apice")
     art.snapshot_bads = meta["snapshot_bads"]
     art.thresholds = meta.get("thresholds", {})
+    art.history = meta.get("history", [])
     if raw is not None:
         align(art, raw, verbose=verbose)
     return art

@@ -346,3 +346,53 @@ def test_prepare_refuses_rawapice():
     r = quiet(RawAPICE, raw)
     with pytest.raises(TypeError):
         prepare(r)
+
+
+# ----------------------------------------------- all raw steps (step 3a)
+def _cfgs():
+    from apice.standard_conf import cfg_correction_spline_segments
+    from apice.utils import get_cfg
+    seg = cfg_correction_spline_segments(parallelize_mode="channels")
+    seg["n_jobs"] = 1
+    ch = get_cfg(None, "correction_spline_channels_config.json")
+    ch["n_jobs"] = 1
+    return seg, ch
+
+
+def test_raw_steps_on_plain_mne_match_rawapice(tmp_path):
+    from apice import steps
+    s = SyntheticEEG(32, duration=30, seed=7)
+    s.add_flat("T8")
+    s.add_glitch(["Fz", "F4"], onset=6.0, duration=0.05)
+    s.add_motion("O1", onset=12.0, duration=1.2)
+    s.add_motion("Cz", onset=20.0, duration=0.6)
+    raw, _ = s.build()
+    seg, ch = _cfgs()
+
+    r = quiet(RawAPICE, raw.copy())
+    for f, kw in [(r.detect_bad_channels, {}), (r.detect_glitches, {}), (r.correct_target_pca, {}),
+                  (r.detect_artifacts, {}), (r.correct_spline_segments, dict(cfg=seg)),
+                  (r.correct_spline_channels, dict(cfg=ch))]:
+        quiet(f, **kw)
+
+    p, art = raw.copy(), None
+    for f, kw in [(steps.detect_bad_channels, {}), (steps.detect_glitches, {}),
+                  (steps.correct_target_pca, {}), (steps.detect_artifacts, {}),
+                  (steps.correct_spline_segments, dict(cfg=seg)),
+                  (steps.correct_spline_channels, dict(cfg=ch))]:
+        p, art = quiet(f, p, art, **kw)
+
+    assert not hasattr(p, "artifacts")
+    np.testing.assert_allclose(p.get_data(), r.get_data(), rtol=0, atol=1e-18)
+    for k in ("BCT", "BC", "BT", "CCT"):
+        np.testing.assert_array_equal(np.asarray(getattr(art, k), bool),
+                                      np.asarray(getattr(r.artifacts, k), bool), err_msg=k)
+    assert np.asarray(art.CCT, bool).any()                      # something was corrected
+    assert [h["step"] for h in art.history] == [
+        "detect_bad_channels", "detect_glitches", "correct_target_pca", "detect_artifacts",
+        "correct_spline_segments", "correct_spline_channels"]
+    fname = tmp_path / "steps_raw.fif"
+    quiet(save_raw_apice, p, art, fname)
+    _, art2 = quiet(read_raw_apice, fname)
+    assert [h["step"] for h in art2.history] == [h["step"] for h in art.history]
+    assert art2.history[3]["cfg"]["cfg"] == art.history[3]["cfg"]["cfg"]

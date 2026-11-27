@@ -18,7 +18,8 @@ import mne
 from apice.artifacts_detection import (ShortGoodSegments, ShortBadSegments, Mask)
 
 from apice.electrode_positions import _check_origin
-from apice.utils import (find_true_segments_edges, mask_bad_segments, include_short_bad_segments, reject_short_good_segments)
+from apice.utils import (find_true_segments_edges, mask_bad_segments, include_short_bad_segments, reject_short_good_segments,
+                         get_data_size)
 
 
 
@@ -1363,7 +1364,7 @@ def _build_interpolation_matrix_spline(raw, min_good_time, min_intertime, mask_t
         Boolean/integer interpolation matrix aligned with ``raw.artifacts.BCT``.
     """
 
-    n_electrodes, n_samples, n_epochs = raw.get_data_size()
+    n_electrodes, n_samples, n_epochs = get_data_size(raw)
     raw_int=raw.copy()
 
     # remove segments to interpolate that are too short
@@ -1589,7 +1590,7 @@ class ArtCorrection:
         
     def steps_post_interpolation(self, raw, interpolation_matrix):
         
-        n_electrodes, n_samples, n_epochs = raw.get_data_size()
+        n_electrodes, n_samples, n_epochs = get_data_size(raw)
         
         # Mark the interpolated data
         if self.params['save_corrected']:
@@ -1770,7 +1771,7 @@ class TargetPCA(ArtCorrection):
         """
 
         # get data size
-        n_electrodes, n_samples, n_epochs_all = raw.get_data_size()
+        n_electrodes, n_samples, n_epochs_all = get_data_size(raw)
         
         # get the times that are considered for PCA
         if all_time == 'all':
@@ -2009,7 +2010,7 @@ class ChannelsSphericalSplineInterpolation(ArtCorrection):
             Corrected data and interpolation mask.
         """
 
-        n_electrodes, n_samples, n_epochs = raw.get_data_size()
+        n_electrodes, n_samples, n_epochs = get_data_size(raw)
         good_channels = np.reshape(raw.artifacts.BC,(n_epochs, n_electrodes, 1), order='F')==False
         if np.size(raw._data) > 0:
 
@@ -2202,7 +2203,7 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
             Interpolated data and interpolation mask.
         """
 
-        n_channels, n_samples, n_epochs = raw.get_data_size()
+        n_channels, n_samples, n_epochs = get_data_size(raw)
 
         # Find the segments to interpolate
         print('\nDefining data to interpolate...')

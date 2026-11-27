@@ -69,13 +69,34 @@ def prepare(raw, artifacts=None, incorporate=None, verbose=True, **params):
     return artifacts
 
 
-def _run(raw, artifacts, cfg_name, cfg, l_freq, h_freq):
-    from apice.artifacts_rejection import run_algorithms
-    cfg = get_cfg(cfg, cfg_name)
-    artifacts.define_bcbt()  # apply the manual layers before detecting
-    raw.artifacts = artifacts  # the detectors read raw.artifacts
+def _apice_version():
     try:
-        run_algorithms(raw, cfg, l_freq=l_freq, h_freq=h_freq)
+        from importlib.metadata import version
+        return version("apice")
+    except Exception:  # not installed (run from the repository)
+        return "unknown"
+
+
+def _record(artifacts, step, cfg):
+    """Append the step to ``artifacts.history`` (saved in the sidecar)."""
+    from datetime import datetime, timezone
+    import json
+    try:
+        json.dumps(cfg)
+        cfg_rec = cfg
+    except TypeError:
+        cfg_rec = str(cfg)
+    artifacts.history.append(dict(step=step, cfg=cfg_rec, apice_version=_apice_version(),
+                                  time=datetime.now(timezone.utc).isoformat(timespec="seconds")))
+
+
+def _with_artifacts(raw, artifacts, func):
+    """Run ``func(raw)`` with ``artifacts`` attached as ``raw.artifacts`` (as the
+    detectors and corrections expect), then re-derive BC / BT and export."""
+    artifacts.define_bcbt()  # apply the user's changes before the step
+    raw.artifacts = artifacts
+    try:
+        func(raw)
     finally:
         del raw.artifacts
     artifacts.define_bcbt()
@@ -83,9 +104,23 @@ def _run(raw, artifacts, cfg_name, cfg, l_freq, h_freq):
     return raw, artifacts
 
 
-def detect_artifacts(raw, artifacts=None, cfg=None, l_freq=None, h_freq=None, incorporate=None,
-                     verbose=True):
-    """Detect artifacts (default: the pipeline's motion detection configuration).
+def _detect(raw, artifacts, step, cfg_name, cfg, l_freq, h_freq, incorporate, verbose):
+    from apice.artifacts_rejection import run_algorithms
+    artifacts = prepare(raw, artifacts, incorporate=incorporate, verbose=verbose)
+    cfg = get_cfg(cfg, cfg_name)
+    _record(artifacts, step, dict(cfg=cfg, l_freq=l_freq, h_freq=h_freq))
+    return _with_artifacts(raw, artifacts,
+                           lambda r: run_algorithms(r, cfg, l_freq=l_freq, h_freq=h_freq))
+
+
+def _correct(raw, artifacts, step, cls, cfg_name, cfg, incorporate, verbose):
+    artifacts = prepare(raw, artifacts, incorporate=incorporate, verbose=verbose)
+    cfg = get_cfg(cfg, cfg_name)
+    _record(artifacts, step, cfg)
+    return _with_artifacts(raw, artifacts, lambda r: cls(**cfg).correct(r))
+
+
+_DETECT_DOC = """{summary}
 
     Parameters
     ----------
@@ -95,18 +130,86 @@ def detect_artifacts(raw, artifacts=None, cfg=None, l_freq=None, h_freq=None, in
     artifacts : ArtifactsRaw | None
         Artifacts from a previous step, or None to start from ``raw``.
     cfg : None | str | pathlib.Path | dict
-        Detection configuration; None loads ``detect_artifacts_motion_config.json``.
+        Detection configuration; None loads ``{cfg_name}``.
     l_freq, h_freq : float | None
         Optional filter applied only while detecting.
     incorporate : dict | list of dict | None
-        Annotations to add to BCT before detecting (see ``prepare``).
+        Annotations to add to BCT before the step (see ``prepare``).
 
     Returns
     -------
     raw, artifacts
     """
-    artifacts = prepare(raw, artifacts, incorporate=incorporate, verbose=verbose)
-    return _run(raw, artifacts, "detect_artifacts_motion_config.json", cfg, l_freq, h_freq)
+
+_CORRECT_DOC = """{summary}
+
+    Parameters
+    ----------
+    raw : mne.io.BaseRaw
+        Plain MNE Raw; its data are corrected in place.
+    artifacts : ArtifactsRaw | None
+        Artifacts from a previous step, or None to start from ``raw``.
+    cfg : None | str | pathlib.Path | dict
+        Correction configuration; None loads ``{cfg_name}``.
+    incorporate : dict | list of dict | None
+        Annotations to add to BCT before the step (see ``prepare``).
+
+    Returns
+    -------
+    raw, artifacts
+    """
+
+
+def detect_bad_channels(raw, artifacts=None, cfg=None, l_freq=None, h_freq=None, incorporate=None,
+                        verbose=True):
+    return _detect(raw, artifacts, "detect_bad_channels", "detect_bad_channels_config.json", cfg,
+                   l_freq, h_freq, incorporate, verbose)
+
+
+def detect_glitches(raw, artifacts=None, cfg=None, l_freq=None, h_freq=None, incorporate=None,
+                    verbose=True):
+    return _detect(raw, artifacts, "detect_glitches", "detect_artifacts_glitches_config.json", cfg,
+                   l_freq, h_freq, incorporate, verbose)
+
+
+def detect_artifacts(raw, artifacts=None, cfg=None, l_freq=None, h_freq=None, incorporate=None,
+                     verbose=True):
+    return _detect(raw, artifacts, "detect_artifacts", "detect_artifacts_motion_config.json", cfg,
+                   l_freq, h_freq, incorporate, verbose)
+
+
+def correct_target_pca(raw, artifacts=None, cfg=None, incorporate=None, verbose=True):
+    from apice.artifacts_correction import TargetPCA
+    return _correct(raw, artifacts, "correct_target_pca", TargetPCA,
+                    "correction_target_pca_config.json", cfg, incorporate, verbose)
+
+
+def correct_spline_segments(raw, artifacts=None, cfg=None, incorporate=None, verbose=True):
+    from apice.artifacts_correction import SegmentSphericalSplineInterpolation
+    return _correct(raw, artifacts, "correct_spline_segments", SegmentSphericalSplineInterpolation,
+                    "correction_spline_segments_config.json", cfg, incorporate, verbose)
+
+
+def correct_spline_channels(raw, artifacts=None, cfg=None, incorporate=None, verbose=True):
+    from apice.artifacts_correction import ChannelsSphericalSplineInterpolation
+    return _correct(raw, artifacts, "correct_spline_channels", ChannelsSphericalSplineInterpolation,
+                    "correction_spline_channels_config.json", cfg, incorporate, verbose)
+
+
+for _f, _kind, _summary, _cfg in [
+        (detect_bad_channels, _DETECT_DOC, "Detect bad channels.", "detect_bad_channels_config.json"),
+        (detect_glitches, _DETECT_DOC, "Detect glitches.", "detect_artifacts_glitches_config.json"),
+        (detect_artifacts, _DETECT_DOC, "Detect artifacts (default: the pipeline's motion detection).",
+         "detect_artifacts_motion_config.json"),
+        (correct_target_pca, _CORRECT_DOC, "Correct short artifacts with target PCA.",
+         "correction_target_pca_config.json"),
+        (correct_spline_segments, _CORRECT_DOC,
+         "Correct bad segments with segment-wise spherical spline interpolation.",
+         "correction_spline_segments_config.json"),
+        (correct_spline_channels, _CORRECT_DOC,
+         "Correct bad channels with spherical spline interpolation.",
+         "correction_spline_channels_config.json")]:
+    _f.__doc__ = _kind.format(summary=_summary, cfg_name=_cfg)
 
 
 def read_raw_apice(fname, verbose=True, **params):

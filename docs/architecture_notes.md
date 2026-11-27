@@ -216,11 +216,17 @@ and the pipeline are unchanged.
   methods `align_to`, `export_to`, `sync_from`, `incorporate_annotations`,
   `save`. `define_bcbt` applies the formulas above after deriving BC / BT (so
   `RawAPICE`, whose layers are empty, behaves as before).
-- `apice/steps.py`: `prepare`, `detect_artifacts(raw, artifacts=None,
-  cfg=None, incorporate=None) -> (raw, artifacts)`, `read_raw_apice`,
-  `save_raw_apice`. The existing detectors run unchanged on a plain Raw (they
-  only use `_data`, `info`, `times`, `get_data` and `artifacts`, attached
-  during the step).
+- `apice/steps.py`: `prepare`, `read_raw_apice`, `save_raw_apice` and all
+  raw steps as `step(raw, artifacts=None, cfg=None, ..., incorporate=None)
+  -> (raw, artifacts)`: `detect_bad_channels`, `detect_glitches`,
+  `detect_artifacts`, `correct_target_pca`, `correct_spline_segments`,
+  `correct_spline_channels`. The existing detectors and corrections run
+  unchanged on a plain Raw (they only use `_data`, `info`, `times`,
+  `get_data`, `copy` and `artifacts`, attached during the step; the
+  corrections now call `utils.get_data_size(raw)` instead of the RawAPICE
+  method). Running the six steps gives exactly the same data and masks as
+  `RawAPICE` (test). Each step is appended to `art.history` (step,
+  configuration, APICE version, time), saved in the sidecar.
 - Realignment: dropped / picked / reordered / added channels, crop, resample
   (a new sample is bad if any old sample in its span was bad). Errors: channels
   both removed and added (possible rename); data beyond the masks' time range
@@ -233,9 +239,8 @@ and the pipeline are unchanged.
   and the rest are lost; legacy `RawAPICE.export` labels (`artifact`,
   `corrected`, `badtime`) converted (no loss). A recording APICE has not
   processed needs no sidecar (no warning).
-- Not yet: the `.fif`-only storage (3.3); configurations used and APICE
-  version in the sidecar.
-- Tests: `tests/test_artifacts_sync.py` (24 tests).
+- Not yet: the `.fif`-only storage (3.3).
+- Tests: `tests/test_artifacts_sync.py` (25 tests).
 
 Found while testing:
 
@@ -247,8 +252,9 @@ Found while testing:
   `RawAPICE` too (detectors subtract and add back); not a real change.
 
 Not yet done (later steps): epochs (BE, reasons to `metadata` / `drop_log`),
-the other pipeline steps, thresholds, migration of `RawAPICE` (then remove the
-xfail of `test_raw_roundtrip_bc_not_implied_by_bct`).
+the pipeline (`run_preprocessing` / `run_segmentation` still use `RawAPICE` /
+`EpochsAPICE`), thresholds, migration or removal of `RawAPICE` (then remove
+the xfail of `test_raw_roundtrip_bc_not_implied_by_bct`).
 
 ## 4. Thresholds as stored objects
 
