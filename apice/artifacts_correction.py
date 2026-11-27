@@ -1563,6 +1563,32 @@ def _interpolate_spline_segment_task(raw, raw_data_2d, segment_start, segment_en
 
 # %% CLASSES FOR ARTIFACTS CORRECTION
 
+DEFAULT_BASELINE = {'method': 'highpass', 'l_freq': 0.1}
+BASELINE_METHODS = ('highpass',)
+
+
+def check_baseline(baseline):
+    """Validate a ``baseline`` setting of a splicing correction.
+
+    The corrections that splice segments (Target PCA, segment-wise spline)
+    correct the drifts the splicing leaves, as part of the correction
+    (architecture notes, section 5); continuous data only. ``None``: no drift correction.
+    ``{'method': 'highpass', 'l_freq': f}``: high-pass filter at ``f`` Hz
+    (optional ``'n_jobs'``), the APICE default (0.1 Hz). Returns a copy.
+    """
+    if baseline is None:
+        return None
+    if not isinstance(baseline, dict) or baseline.get('method') not in BASELINE_METHODS:
+        raise ValueError(f"baseline must be None or a dict with 'method' in {BASELINE_METHODS}, got {baseline!r}")
+    unknown = set(baseline) - {'method', 'l_freq', 'n_jobs'}
+    if unknown:
+        raise ValueError(f"unknown baseline keys {sorted(unknown)}")
+    l_freq = baseline.get('l_freq')
+    if l_freq is None or not l_freq > 0:
+        raise ValueError(f"baseline 'highpass' needs l_freq > 0, got {l_freq!r}")
+    return dict(baseline)
+
+
 class ArtCorrection:
     """Base class for artifact correction algorithms.
 
@@ -1610,6 +1636,25 @@ class ArtCorrection:
         # save interpolated data
         self.interpolation_matrix = interpolation_matrix
         self.interpolated = np.sum(interpolation_matrix.flatten())/np.size(interpolation_matrix)
+
+    def _apply_baseline(self, raw, interpolation_matrix, label):
+        """Drift correction after the correction (``self.params['baseline']``),
+        only if something was corrected."""
+        baseline = self.params.get('baseline')
+        if not baseline:
+            return
+        if not isinstance(raw, mne.io.BaseRaw):
+            # epochs: a high-pass on short epochs is not meaningful (and the
+            # corrected epochs would not be the only ones filtered)
+            print(f"Drift correction after {label}: continuous data only, skipped for epochs")
+            return
+        if not np.any(interpolation_matrix):
+            print(f"Drift correction after {label}: nothing corrected, skipped")
+            return
+        from apice.filter import Filter
+        n_jobs = baseline.get('n_jobs', self.params.get('n_jobs', -1))
+        print(f"Drift correction after {label}: high-pass {baseline['l_freq']} Hz")
+        Filter(raw, l_freq=baseline['l_freq'], h_freq=None, n_jobs=n_jobs)
 
     def _report_splice_stats(self, raw, stats, label):
         """Print the 'adaptive' splicing decisions and accumulate them in
@@ -1667,11 +1712,16 @@ class TargetPCA(ArtCorrection):
         their edges. None: no limit (see ``_splice_segments``).
     save_corrected : bool, default=True
         Whether to update correction masks in ``raw.artifacts``.
+    baseline : dict | None, default={'method': 'highpass', 'l_freq': 0.1}
+        Drift correction run after the correction and its splicing, on
+        continuous data and only if something was corrected (see
+        ``check_baseline``). ``'highpass'``:
+        high-pass filter at ``l_freq`` Hz (``n_jobs`` optional). None: none.
     """
 
     def __init__(self, max_time=0.100, components_to_remove=None, variance_to_remove=0.98, mask_time=0.05,
                  all_time='all', all_channel='no_bad_channel', all_epochs='all', splice_method=1, save_corrected=True,
-                 splice_undecidable='method1', splice_step_k=2.5, splice_max_gap=1.0):
+                 splice_undecidable='method1', splice_step_k=2.5, splice_max_gap=1.0, baseline=DEFAULT_BASELINE):
         
         super().__init__()
         
@@ -1681,7 +1731,7 @@ class TargetPCA(ArtCorrection):
                            all_time=all_time, all_channel=all_channel, all_epochs=all_epochs,
                            save_corrected=save_corrected, index_to_remove=[], splice_method=splice_method,
                            splice_undecidable=splice_undecidable, splice_step_k=splice_step_k,
-                           splice_max_gap=splice_max_gap, verbose=True)
+                           splice_max_gap=splice_max_gap, baseline=check_baseline(baseline), verbose=True)
         
 
     def correct(self, raw):         
@@ -1723,6 +1773,7 @@ class TargetPCA(ArtCorrection):
         # Steps post interpolation
         self.steps_post_interpolation(raw, interpolation_matrix)
         self._report_splice_stats(raw, stats, 'target PCA')
+        self._apply_baseline(raw, interpolation_matrix, 'target PCA')
             
         print('\n')
      
@@ -2135,12 +2186,17 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
         Whether to print progress information.
     parallelize_mode : {'auto', 'channels', 'segments'}, default='auto'
         Parallelization strategy.
+    baseline : dict | None, default={'method': 'highpass', 'l_freq': 0.1}
+        Drift correction run after the correction and its splicing, on
+        continuous data and only if something was corrected (see
+        ``check_baseline``). ``'highpass'``:
+        high-pass filter at ``l_freq`` Hz (``n_jobs`` optional). None: none.
     """
 
-    def __init__(self, n_jobs=-1, p=0.5, p_neighbors=1, min_good_time=1.00, min_intertime=0.100, mask_time=0.100, 
+    def __init__(self, n_jobs=-1, p=0.5, p_neighbors=1, min_good_time=1.00, min_intertime=0.100, mask_time=0.100,
                  min_segment_time=0.200, splice_method=1, save_corrected=True, verbose=True,
                  parallelize_mode='auto', splice_undecidable='method1', splice_step_k=2.5,
-                 splice_max_gap=1.0):
+                 splice_max_gap=1.0, baseline=DEFAULT_BASELINE):
         
         super().__init__(verbose=verbose)
 
@@ -2158,7 +2214,7 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
                            splice_method=splice_method, splice_undecidable=splice_undecidable,
                            splice_step_k=splice_step_k, splice_max_gap=splice_max_gap,
                            save_corrected=save_corrected, verbose=verbose,
-                           parallelize_mode=parallelize_mode)
+                           parallelize_mode=parallelize_mode, baseline=check_baseline(baseline))
     
     def correct(self, raw):
         """Run segment-wise spline interpolation and update bookkeeping.
@@ -2186,6 +2242,7 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
         # Steps post interpolation
         self.steps_post_interpolation(raw, interpolation_matrix)
         self._report_splice_stats(raw, self._splice_stats_tmp, 'spline segments')
+        self._apply_baseline(raw, interpolation_matrix, 'spline segments')
             
         print('\n')
 

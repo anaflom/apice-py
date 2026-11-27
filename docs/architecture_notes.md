@@ -430,6 +430,25 @@ detrending around the corrected samples, as tested in the study). Default: the
 0.1 Hz high-pass, as now. With per-channel method-1 splicing (commit 867d99a),
 robust detrending added nothing (detection study, diag10).
 
+### 5.1 Status (2026-11-27, branch `feature/architecture`)
+
+Implemented: `baseline` in the Target PCA and segment-wise spline
+configurations (`TargetPCA`, `SegmentSphericalSplineInterpolation`,
+`standard_conf`, default JSON files), checked by
+`artifacts_correction.check_baseline`; methods: `'highpass'` (`l_freq`,
+optional `n_jobs`), `None`. It runs after the correction and its splicing,
+only on continuous data (a 0.1 Hz high-pass on short epochs is not
+meaningful, and epochs excluded from the correction would be filtered too)
+and only if something was corrected. `preprocess_apice_default` no longer
+filters after these corrections; with the default configurations, or ones
+without a `baseline` entry, it sets the high-pass to its `l_freq` and
+`n_jobs`, as before. The pipeline gives identical results to the previous
+commit (same synthetic recording as in 3.7). Direct calls of the corrections
+(`art.correct_target_pca(raw)`, `RawAPICE.correct_*`) now include the
+high-pass by default; `baseline=None` gives the former behaviour. Other
+methods (e.g. windowed robust detrending around the corrected samples) can be
+added as further `method` values.
+
 ## 6. Removal of `splice_method='1_legacy_buggy'`
 
 Kept only to compare with the original APICE; it warns when used. Decided

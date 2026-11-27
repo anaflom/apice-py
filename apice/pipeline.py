@@ -943,6 +943,7 @@ def preprocess_apice_default(raw,
                 print(f"Warning:Reference channel {ch} not found in raw data channels")
 
     # Get default configurations if not provided or load it if provided as path to a json file
+    _baseline_from_l_freq = dict(target_pca=cfg_target_pca is None, spline_segments=cfg_spline_segments is None)
     cfg_define_bcbt_raw = get_cfg(cfg_define_bcbt_raw, 'define_bcbt_raw_config.json')
     cfg_bad_channels_detection = get_cfg(cfg_bad_channels_detection, 'detect_bad_channels_config.json')
     cfg_glitches_detection = get_cfg(cfg_glitches_detection, 'detect_artifacts_glitches_config.json')
@@ -954,7 +955,14 @@ def preprocess_apice_default(raw,
     # for each configuration for correction set n_jobs to the value provided in the function argument
     cfg_spline_segments['n_jobs'] = n_jobs
     cfg_spline_channels['n_jobs'] = n_jobs
-    
+
+    # Drift correction after the splicing corrections (part of the correction,
+    # its 'baseline' setting): with the default configurations, or ones without
+    # a 'baseline' entry, the high-pass at l_freq of this function, as before
+    for key, cfg_corr in (('target_pca', cfg_target_pca), ('spline_segments', cfg_spline_segments)):
+        if _baseline_from_l_freq[key] or 'baseline' not in cfg_corr:
+            cfg_corr['baseline'] = {'method': 'highpass', 'l_freq': l_freq, 'n_jobs': n_jobs}
+
     # Saving anything requires an output directory
     _needs_output = {"save_data": save_data, "save_summary": save_summary, "save_cfg": save_cfg,
                      "save_report": _owns_report and save_report, "save_log": _owns_logger}
@@ -1075,9 +1083,8 @@ def preprocess_apice_default(raw,
     art.deal_with_reference_channels(raw, reference_channels)
     summary.add_to_summary('artifacts_detection_Glitches', raw, overwrite=True, artifacts=art)
 
-    # Correct glitches
+    # Correct glitches (with the drift correction of its 'baseline' setting)
     art.correct_target_pca(raw, cfg=cfg_target_pca)
-    Filter(raw, l_freq=l_freq, h_freq=None, n_jobs=n_jobs)
     summary.add_to_summary('artifacts_correction_TargetPCA', raw, overwrite=True, artifacts=art)
 
     # Detect artifacts (its relative thresholds are stored for the detection after correction)
@@ -1107,9 +1114,8 @@ def preprocess_apice_default(raw,
         except Exception as e:
             print(f"Warning: Could not add raw bad-data topomap to report: {e}")
     
-    # Correct artifacts using spherical spline interpolation per segment
+    # Correct artifacts using spherical spline interpolation per segment (with drift correction)
     art.correct_spline_segments(raw, cfg=cfg_spline_segments)
-    Filter(raw, l_freq=l_freq, h_freq=None, n_jobs=n_jobs)
     summary.add_to_summary('artifacts_correction_Segments', raw, overwrite=True, artifacts=art)
 
     # Correct channels using spherical spline interpolation

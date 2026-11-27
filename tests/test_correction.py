@@ -118,7 +118,8 @@ def test_spline_segments_method1_leaves_uncorrected_channels_untouched(placement
     every segment boundary. Now only the corrected channels change."""
     r, truth, corrupted, _ = _setup(placement)
     before = r.get_data().copy()
-    cfg = cfg_correction_spline_segments(parallelize_mode="channels", splice_method=1)
+    # splicing alone: no drift correction (it filters every channel)
+    cfg = cfg_correction_spline_segments(parallelize_mode="channels", splice_method=1, baseline=None)
     cfg["n_jobs"] = 1
     quiet(r.correct_spline_segments, cfg=cfg)
     after = r.get_data()
@@ -132,3 +133,28 @@ def test_spline_segments_method1_leaves_uncorrected_channels_untouched(placement
     with pytest.warns(UserWarning, match="bug"):
         quiet(r2.correct_spline_segments, cfg=cfg)
     assert np.abs(r2.get_data()[untouched] - before[untouched]).max() > 0
+
+
+def test_drift_correction_inside_the_spline_segment_correction():
+    """The 'baseline' setting: high-pass after the correction (default), none
+    when nothing was corrected or with baseline=None."""
+    from apice.filter import Filter
+    r, truth, corrupted, _ = _setup("between")
+    r_none, *_ = _setup("between")
+    r_hp, *_ = _setup("between")
+    cfg = cfg_correction_spline_segments(parallelize_mode="channels")
+    cfg["n_jobs"] = 1
+    assert cfg["baseline"] == {"method": "highpass", "l_freq": 0.1}
+    quiet(r.correct_spline_segments, cfg=cfg)
+    quiet(r_none.correct_spline_segments, cfg=dict(cfg, baseline=None))
+    quiet(Filter, r_none, l_freq=0.1, h_freq=None, n_jobs=1)          # former pipeline: filter after
+    np.testing.assert_allclose(r.get_data(), r_none.get_data(), rtol=0, atol=1e-20)
+    # nothing to correct: data untouched
+    raw, _ = SyntheticEEG(32, duration=10, seed=1).build()
+    clean = quiet(RawAPICE, raw)
+    before = clean.get_data().copy()
+    quiet(clean.correct_spline_segments, cfg=cfg)
+    np.testing.assert_array_equal(clean.get_data(), before)
+    with pytest.raises(ValueError):
+        from apice.artifacts_correction import SegmentSphericalSplineInterpolation
+        SegmentSphericalSplineInterpolation(baseline={"method": "detrend"})
