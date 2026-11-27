@@ -110,3 +110,25 @@ def test_spline_segments_clean_data_untouched():
     quiet(r.correct_spline_segments, cfg=cfg)
     np.testing.assert_array_equal(r.get_data(), before)
     assert not np.asarray(r.artifacts.CCT).any()
+
+
+@pytest.mark.parametrize("placement", ["start", "between"])
+def test_spline_segments_method1_leaves_uncorrected_channels_untouched(placement):
+    """Bug of the original method 1: channels not interpolated were shifted at
+    every segment boundary. Now only the corrected channels change."""
+    r, truth, corrupted, _ = _setup(placement)
+    before = r.get_data().copy()
+    cfg = cfg_correction_spline_segments(parallelize_mode="channels", splice_method=1)
+    cfg["n_jobs"] = 1
+    quiet(r.correct_spline_segments, cfg=cfg)
+    after = r.get_data()
+    cct = np.asarray(r.artifacts.CCT, dtype=bool)
+    untouched = [ch for ch in range(len(r.ch_names)) if not cct[ch].any()]
+    assert len(untouched) > 20
+    np.testing.assert_array_equal(after[untouched], before[untouched])
+
+    r2, *_ = _setup(placement)
+    cfg["splice_method"] = "1_legacy_buggy"
+    with pytest.warns(UserWarning, match="bug"):
+        quiet(r2.correct_spline_segments, cfg=cfg)
+    assert np.abs(r2.get_data()[untouched] - before[untouched]).max() > 0

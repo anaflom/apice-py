@@ -434,3 +434,75 @@ def test_contiguous_good_counts():
 def test_unknown_method_raises():
     with pytest.raises(ValueError):
         _splice_segments(np.zeros(10), np.array([[2, 4]]), np.array([0, 10]), method=7)
+
+
+# ----------------------------------------------- method 1 per channel (2026-11)
+def _multichannel_case(seed=0, n_ch=4, n=SF * 12):
+    """Ch 0: corrected in [500, 700); ch 1: corrected in [1200, 1300) and a long
+    piece [2000, 2600); ch 2, 3: never corrected. bad_if = time segments."""
+    rng = np.random.default_rng(seed)
+    x = np.cumsum(rng.normal(0, 1e-6, (n_ch, n)), axis=1)
+    y = x.copy()
+    corrected = np.zeros((n_ch, n), bool)
+    for ch, (a, b, off) in [(0, (500, 700, 50e-6)), (1, (1200, 1300, -30e-6)), (1, (2000, 2600, 40e-6))]:
+        corrected[ch, a:b] = True
+        y[ch, a:b] += off
+    bad_if = np.array([[500, 700], [1200, 1300], [2000, 2600]])
+    return y, corrected, bad_if, np.array([0, n])
+
+
+def test_method1_leaves_channels_not_corrected_untouched():
+    """The original method 1 shifted every channel good before a boundary
+    (bug); now only the channels corrected at the boundary are aligned."""
+    y, corrected, bad_if, ep = _multichannel_case()
+    out = _splice_segments(y, bad_if, ep, method=1, corrected=corrected, max_gap=SF)
+    np.testing.assert_array_equal(out[2:], y[2:])
+    with pytest.warns(UserWarning, match="bug"):
+        old = _splice_segments(y, bad_if, ep, method="1_legacy_buggy", max_gap=SF)
+    assert np.abs(old[2:] - y[2:]).max() > 0
+
+
+def test_method1_aligns_corrected_channels_and_carries_the_shift():
+    y, corrected, bad_if, ep = _multichannel_case()
+    st = {}
+    out = _splice_segments(y, bad_if, ep, method=1, corrected=corrected, max_gap=SF, stats=st)
+    for ch, bounds in [(0, (500, 700)), (1, (1200, 1300, 2000, 2600))]:
+        for b in bounds:
+            assert abs(out[ch, b] - out[ch, b - 1]) < 1e-15, (ch, b)
+    # ch 0: data after its segment shifted by one constant (until the epoch end)
+    d = out[0, 700:] - y[0, 700:]
+    np.testing.assert_allclose(d, d[0], rtol=0, atol=1e-18)
+    # ch 1: the long piece does not shift the data after it
+    np.testing.assert_array_equal(out[1, 2600:], y[1, 2600:])
+    assert st["long"] == 1
+
+
+def test_method1_without_corrected_mask_equals_legacy():
+    """corrected=None: every channel counts as corrected in every segment, as
+    in the original (e.g. TargetPCA, which splices one channel at a time)."""
+    rng = np.random.default_rng(3)
+    n_ch, n = 5, SF * 16
+    y = np.cumsum(rng.normal(0, 1e-6, (n_ch, n)), axis=1)
+    bad_if = np.array([[300, 340], [800, 1300], [1300, 1310], [2500, 2900], [3600, 3640]])
+    bct = np.zeros((n_ch, n), bool)
+    bct[1, 1500:1600] = True
+    bct[3, 2400:2500] = True
+    bt = np.zeros(n, bool)
+    bt[3000:3100] = True
+    ep = np.array([[0, n // 2], [n // 2, n]])
+    for max_gap in (None, SF):
+        st_new, st_old = {}, {}
+        new = _splice_segments(y, bad_if, ep, bct=bct, bt=bt, method=1, max_gap=max_gap, stats=st_new)
+        with pytest.warns(UserWarning):
+            old = _splice_segments(y, bad_if, ep, bct=bct, bt=bt, method="1_legacy_buggy",
+                                   max_gap=max_gap, stats=st_old)
+        np.testing.assert_allclose(new, old, rtol=0, atol=1e-18)
+        assert st_new == st_old
+
+
+def test_method1_single_channel_equals_legacy():
+    x, y, I, F = _step_case()
+    new = _splice(y, [[I, F]], 1)
+    with pytest.warns(UserWarning):
+        old = _splice(y, [[I, F]], "1_legacy_buggy")
+    np.testing.assert_array_equal(new, old)
