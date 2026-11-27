@@ -16,7 +16,8 @@ from scipy.stats import yeojohnson
 import warnings
 
 
-from apice.utils import (get_data_size,
+from apice.thresholds import detector_key, resolve as _resolve_thresholds
+from apice.utils import  (get_data_size,
                          mask_bad_segments,
                          include_short_bad_segments,
                          reject_short_good_segments,
@@ -253,6 +254,7 @@ class Amplitude(DetectionMethod):
         else:
             iq_half=True
         bct, rl_sum, ru_sum = reject_data(self._data.copy(), raw, self.params_reject['thresh'], 
+                                          key=detector_key(self),
                                           rejection=self.params_reject['thresh_type'], 
                                           transform=transform,
                                           remove_bct=self.params_reject['remove_bct'],
@@ -346,6 +348,7 @@ class RunningAverage(DetectionMethod):
         else:
             iq_half=True
         bct_fast, rl_sum_fast, ru_sum_fast = reject_data(self._data_fast.copy(), raw, self.params_reject['thresh_fast'], 
+                                                         key=detector_key(self, 'fast'),
                                                          rejection=self.params_reject['thresh_type'], 
                                                          transform=transform,
                                                          remove_bct=self.params_reject['remove_bct'],
@@ -357,6 +360,7 @@ class RunningAverage(DetectionMethod):
         else:
             iq_half=True
         bct_diff, rl_sum_diff, ru_sum_diff = reject_data(self._data_diff.copy(), raw, self.params_reject['thresh_diff'], 
+                                                         key=detector_key(self, 'diff'),
                                                          rejection=self.params_reject['thresh_type'], 
                                                          transform=transform,
                                                          remove_bct=self.params_reject['remove_bct'],
@@ -505,6 +509,7 @@ class TimeVariance(DetectionMethod):
         else:
             transform='sqrt'
         bct, rl_sum, ru_sum = reject_data(self._data.copy(), raw, self.params_reject['thresh'], 
+                                          key=detector_key(self),
                                           transform=transform, 
                                           rejection=self.params_reject['thresh_type'],
                                           remove_bct=self.params_reject['remove_bct'],
@@ -632,6 +637,7 @@ class MaxChange(DetectionMethod):
         else:
             transform='cbrt'
         bct, rl_sum, ru_sum = reject_data(self._data.copy(), raw, self.params_reject['thresh'], 
+                                          key=detector_key(self),
                                           transform=transform, 
                                           rejection=self.params_reject['thresh_type'],
                                           remove_bct=self.params_reject['remove_bct'],
@@ -853,6 +859,7 @@ class Power(DetectionMethod):
         # Reject data 
         transform=None
         bct, rl_sum, ru_sum = reject_data(self._data.copy(), raw, self.params_reject['thresh'], 
+                                          key=detector_key(self),
                                           rejection='outliers_all',
                                           transform=transform,
                                           remove_bct=self.params_reject['remove_bct'],
@@ -1548,7 +1555,7 @@ def data_transformation(data, transform, yeojohnson_lambda=None):
         
     return data
 
-def reject_data(data, raw, thresh, transform=None, yeojohnson_lambda=None, iq_half=False, rejection='absolute', remove_bt=True, remove_bct=True, remove_bc=True):
+def reject_data(data, raw, thresh, transform=None, yeojohnson_lambda=None, iq_half=False, rejection='absolute', remove_bt=True, remove_bct=True, remove_bc=True, key=None):
     """Detect artifacts by thresholding signal data.
 
     Applies optional transformation and thresholding (absolute or relative)
@@ -1576,13 +1583,16 @@ def reject_data(data, raw, thresh, transform=None, yeojohnson_lambda=None, iq_ha
         Include bad-channel-time mask in result.
     remove_bc : bool, default=True
         Include bad-channel mask in result.
+    key : dict | None, default=None
+        Identity of the detector call (``thresholds.detector_key``), used to
+        store / reuse the relative limits (see ``apice.thresholds``).
 
     Returns
     -------
     bct : numpy.ndarray
         Bad-channel-time binary mask.
     """
-    
+
     possible_rejection = ['absolute', 'outliers_all', 'outliers_per_channel']
     if rejection not in possible_rejection:
         raise Exception("rejection can take one of these values {}".format(possible_rejection))
@@ -1592,15 +1602,15 @@ def reject_data(data, raw, thresh, transform=None, yeojohnson_lambda=None, iq_ha
   
     if rejection=='outliers_per_channel':
         data = data_transformation(data, transform, yeojohnson_lambda)
-        return reject_relative_per_cha(data, raw.artifacts, thresh, iq_half=iq_half, remove_bt=remove_bt, remove_bct=remove_bct)
+        return reject_relative_per_cha(data, raw.artifacts, thresh, iq_half=iq_half, remove_bt=remove_bt, remove_bct=remove_bct, key=key)
     
     if rejection=='outliers_all':
         data = data_transformation(data, transform, yeojohnson_lambda)
-        return reject_relative(data, raw.artifacts, thresh, iq_half=iq_half, remove_bt=remove_bt, remove_bct=remove_bct, remove_bc=remove_bc)
+        return reject_relative(data, raw.artifacts, thresh, iq_half=iq_half, remove_bt=remove_bt, remove_bct=remove_bct, remove_bc=remove_bc, key=key)
     
 
 
-def reject_relative_per_cha(data, art, thresh, iq_half=False, remove_bt=True, remove_bct=True):
+def reject_relative_per_cha(data, art, thresh, iq_half=False, remove_bt=True, remove_bct=True, key=None):
     """Detect artifacts via per-channel relative thresholding.
 
     Computes channel-wise quantile statistics and flags samples exceeding
@@ -1663,11 +1673,9 @@ def reject_relative_per_cha(data, art, thresh, iq_half=False, remove_bt=True, re
     if remove_bt:
         data_rej[np.tile(bt,(1,n_channels,1))==1] = np.nan    
     
-    # reject
-    ru_sum = 0  # upper threshold
-    rl_sum = 0  # lower threshold
+    # limits per channel (NaN: no data to compute them)
     for el in np.arange(n_channels):
-        
+
         d = data_rej[:,el,:].flatten()
         if np.sum(~np.isnan(d))==0: # no data to compute the threshold
             continue
@@ -1680,18 +1688,29 @@ def reject_relative_per_cha(data, art, thresh, iq_half=False, remove_bt=True, re
             perc = np.nanpercentile(d, [25, 75], method='hazen')
             IQ = perc[1] - perc[0]
             if thresh[0] is not None:   # 0 is a real threshold
-                t_l = perc[0] + thresh[0] * IQ   
+                t_l = perc[0] + thresh[0] * IQ
             else:
-                t_l = -np.inf   
+                t_l = -np.inf
             if thresh[1] is not None:   # 0 is a real threshold
                 t_u = perc[1] + thresh[1] * IQ
             else:
-                t_u = np.inf   
-                   
-        data_to_reject[:,el,:] = np.logical_or(data[:,el,:] < t_l, data[:,el,:] > t_u)
+                t_u = np.inf
         threshold_matrix[el,0] = t_l
         threshold_matrix[el,1] = t_u
-        
+
+    # stored limits (art.threshold_mode: record / reuse, see apice.thresholds)
+    t_lo, t_up = _resolve_thresholds(art, key, 'per_channel', list(getattr(art, 'ch_names', [])),
+                                     threshold_matrix[:, 0], threshold_matrix[:, 1])
+    threshold_matrix[:, 0], threshold_matrix[:, 1] = t_lo, t_up
+
+    # reject
+    ru_sum = 0  # upper threshold
+    rl_sum = 0  # lower threshold
+    for el in np.arange(n_channels):
+        t_l, t_u = threshold_matrix[el, 0], threshold_matrix[el, 1]
+        if np.isnan(t_l) and np.isnan(t_u):  # no limits for this channel
+            continue
+        data_to_reject[:,el,:] = np.logical_or(data[:,el,:] < t_l, data[:,el,:] > t_u)
         rl_sum = rl_sum + np.sum(data[:,el,:].copy().flatten() < t_l)
         ru_sum = ru_sum + np.sum(data[:,el,:].copy().flatten() > t_u)
 
@@ -1702,7 +1721,7 @@ def reject_relative_per_cha(data, art, thresh, iq_half=False, remove_bt=True, re
     return data_to_reject, rl_sum, ru_sum
 
 
-def reject_relative(data, art, thresh, iq_half=False, remove_bt=True, remove_bct=True, remove_bc=True):
+def reject_relative(data, art, thresh, iq_half=False, remove_bt=True, remove_bct=True, remove_bc=True, key=None):
     """Detect artifacts via global relative thresholding.
 
     Computes global quantile statistics across all channels and time points,
@@ -1770,14 +1789,19 @@ def reject_relative(data, art, thresh, iq_half=False, remove_bt=True, remove_bct
     if remove_bc:
         data_rej[np.tile(bc,(1,1,n_samples))==1] = np.nan       
     
-    if np.sum(~np.isnan(data_rej.flatten()))==0: # no data to compute the threshold
+    if np.sum(~np.isnan(data_rej.flatten()))==0 and getattr(art, 'threshold_mode', None) != 'reuse':
+        # no data to compute the threshold
         data_to_reject = np.full(np.shape(data), False)
         rl_sum = 0  # lower threshold
         ru_sum = 0  # upper threshold
+        if len(np.shape(art.BCT))==2:
+            data_to_reject = np.squeeze(np.transpose(data_to_reject,(1,2,0)))
         return data_to_reject, rl_sum, ru_sum
-    
+
     # reject
-    if iq_half:
+    if np.sum(~np.isnan(data_rej.flatten()))==0:
+        t_l, t_u = np.nan, np.nan   # reuse: only stored limits can apply
+    elif iq_half:
         perc = np.nanpercentile(np.abs(data_rej.flatten()), 50, method='hazen')
         IQ = 2 * perc # Get the half distribution centered at zero
         t_u = perc + thresh[0] * IQ
@@ -1792,8 +1816,15 @@ def reject_relative(data, art, thresh, iq_half=False, remove_bt=True, remove_bct
         if thresh[1] is not None:   # 0 is a real threshold
             t_u = perc[1] + thresh[1] * IQ
         else:
-            t_u = np.inf  
-    
+            t_u = np.inf
+
+    # stored limits (art.threshold_mode: record / reuse, see apice.thresholds)
+    t_l, t_u = _resolve_thresholds(art, key, 'all', list(getattr(art, 'ch_names', [])),
+                                   np.array([t_l], float), np.array([t_u], float))
+    t_l, t_u = float(t_l[0]), float(t_u[0])
+    if np.isnan(t_l) and np.isnan(t_u):
+        t_l, t_u = -np.inf, np.inf
+
     data_to_reject = np.logical_or(data < t_l, data > t_u)
     threshold_matrix[0,0] = t_l
     threshold_matrix[0,1] = t_u

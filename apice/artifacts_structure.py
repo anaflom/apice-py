@@ -797,24 +797,27 @@ class ArtifactsRaw(Artifacts):
         from apice.artifacts_sync import from_mne
         return from_mne(raw, verbose=verbose, **params)
 
-    def detect_bad_channels(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True):
+    def detect_bad_channels(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True,
+                            thresholds='record'):
         """Detect bad channels (see ``apice.steps.detect_bad_channels``)."""
         from apice import steps
-        steps.detect_bad_channels(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq,
+        steps.detect_bad_channels(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq, thresholds=thresholds,
                                   incorporate=incorporate, verbose=verbose)
         return self
 
-    def detect_glitches(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True):
+    def detect_glitches(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True,
+                        thresholds='record'):
         """Detect glitches (see ``apice.steps.detect_glitches``)."""
         from apice import steps
-        steps.detect_glitches(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq,
+        steps.detect_glitches(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq, thresholds=thresholds,
                               incorporate=incorporate, verbose=verbose)
         return self
 
-    def detect_artifacts(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True):
+    def detect_artifacts(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True,
+                         thresholds='record'):
         """Detect artifacts (see ``apice.steps.detect_artifacts``)."""
         from apice import steps
-        steps.detect_artifacts(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq,
+        steps.detect_artifacts(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq, thresholds=thresholds,
                                incorporate=incorporate, verbose=verbose)
         return self
 
@@ -1298,22 +1301,22 @@ class ArtifactsEpochs(Artifacts):
         from apice import steps
         return steps.run_on_artifacts(epochs, self, func, step=step, cfg=cfg)
 
-    def detect_bad_channels(self, epochs, cfg=None, verbose=True):
+    def detect_bad_channels(self, epochs, cfg=None, verbose=True, thresholds='record'):
         """Detect bad channels (see ``apice.steps.detect_bad_channels``)."""
         from apice import steps
-        steps.detect_bad_channels(epochs, self, cfg=cfg, verbose=verbose)
+        steps.detect_bad_channels(epochs, self, cfg=cfg, verbose=verbose, thresholds=thresholds)
         return self
 
-    def detect_glitches(self, epochs, cfg=None, verbose=True):
+    def detect_glitches(self, epochs, cfg=None, verbose=True, thresholds='record'):
         """Detect glitches (see ``apice.steps.detect_glitches``)."""
         from apice import steps
-        steps.detect_glitches(epochs, self, cfg=cfg, verbose=verbose)
+        steps.detect_glitches(epochs, self, cfg=cfg, verbose=verbose, thresholds=thresholds)
         return self
 
-    def detect_artifacts(self, epochs, cfg=None, verbose=True):
+    def detect_artifacts(self, epochs, cfg=None, verbose=True, thresholds='record'):
         """Detect artifacts (see ``apice.steps.detect_artifacts``)."""
         from apice import steps
-        steps.detect_artifacts(epochs, self, cfg=cfg, verbose=verbose)
+        steps.detect_artifacts(epochs, self, cfg=cfg, verbose=verbose, thresholds=thresholds)
         return self
 
     def correct_target_pca(self, epochs, cfg=None, verbose=True):

@@ -129,13 +129,24 @@ def _with_artifacts(raw, artifacts, func):
     return raw, artifacts
 
 
-def _detect(raw, artifacts, step, cfg_name, cfg, l_freq, h_freq, incorporate, verbose):
+THRESHOLD_MODES = ("record", "recompute", "reuse")
+
+
+def _detect(raw, artifacts, step, cfg_name, cfg, l_freq, h_freq, incorporate, verbose, thresholds="record"):
     from apice.artifacts_rejection import run_algorithms
+    if thresholds not in THRESHOLD_MODES:
+        raise ValueError(f"thresholds must be one of {THRESHOLD_MODES}, got {thresholds!r}")
     artifacts = prepare(raw, artifacts, incorporate=incorporate, verbose=verbose)
     cfg = get_cfg(cfg, cfg_name)
-    _record(artifacts, step, dict(cfg=cfg, l_freq=l_freq, h_freq=h_freq))
-    return _with_artifacts(raw, artifacts,
-                           lambda r: run_algorithms(r, cfg, l_freq=l_freq, h_freq=h_freq))
+    _record(artifacts, step, dict(cfg=cfg, l_freq=l_freq, h_freq=h_freq, thresholds=thresholds))
+
+    def run(r):
+        artifacts.threshold_mode = thresholds   # read by the relative detectors (apice.thresholds)
+        try:
+            run_algorithms(r, cfg, l_freq=l_freq, h_freq=h_freq)
+        finally:
+            artifacts.threshold_mode = None
+    return _with_artifacts(raw, artifacts, run)
 
 
 def _correct(raw, artifacts, step, cls, cfg_name, cfg, incorporate, verbose):
@@ -158,6 +169,11 @@ _DETECT_DOC = """{summary}
         Detection configuration; None loads ``{cfg_name}``.
     l_freq, h_freq : float | None
         Optional filter applied only while detecting.
+    thresholds : {{'record', 'reuse', 'recompute'}}, default='record'
+        Relative thresholds (see ``apice.thresholds``): 'record' computes them
+        and stores them in ``artifacts.thresholds`` (by detector and channel);
+        'reuse' applies the stored ones (recomputed, with a warning, where
+        none match); 'recompute' computes and overwrites them (reset).
     incorporate : dict | list of dict | None
         Annotations to add to BCT before the step (see ``prepare``).
 
@@ -186,21 +202,21 @@ _CORRECT_DOC = """{summary}
 
 
 def detect_bad_channels(raw, artifacts=None, cfg=None, l_freq=None, h_freq=None, incorporate=None,
-                        verbose=True):
+                        verbose=True, thresholds="record"):
     return _detect(raw, artifacts, "detect_bad_channels", "detect_bad_channels_config.json", cfg,
-                   l_freq, h_freq, incorporate, verbose)
+                   l_freq, h_freq, incorporate, verbose, thresholds=thresholds)
 
 
 def detect_glitches(raw, artifacts=None, cfg=None, l_freq=None, h_freq=None, incorporate=None,
-                    verbose=True):
+                    verbose=True, thresholds="record"):
     return _detect(raw, artifacts, "detect_glitches", "detect_artifacts_glitches_config.json", cfg,
-                   l_freq, h_freq, incorporate, verbose)
+                   l_freq, h_freq, incorporate, verbose, thresholds=thresholds)
 
 
 def detect_artifacts(raw, artifacts=None, cfg=None, l_freq=None, h_freq=None, incorporate=None,
-                     verbose=True):
+                     verbose=True, thresholds="record"):
     return _detect(raw, artifacts, "detect_artifacts", "detect_artifacts_motion_config.json", cfg,
-                   l_freq, h_freq, incorporate, verbose)
+                   l_freq, h_freq, incorporate, verbose, thresholds=thresholds)
 
 
 def correct_target_pca(raw, artifacts=None, cfg=None, incorporate=None, verbose=True):

@@ -389,6 +389,31 @@ were discarded; Q3 + k·IQR stays.
   the limits inline (the study scripts did this by patching the shared
   threshold function, `detection_study/iter5/thr.py`).
 
+### 4.1 Status (2026-11-27, branch `feature/architecture`)
+
+Implemented as planned:
+
+- `apice/thresholds.py`: `detector_key` (key `<group>/<name>[/<part>]`,
+  detector class, hash of its parameters) and `resolve`, called by
+  `reject_relative_per_cha` and `reject_relative` with the freshly computed
+  limits; the six relative calls in the detectors pass their key
+  (`Amplitude`, the fast / diff parts of the glitch detector, `Variance`,
+  `MaxChange`, `outliers_all` correlation). Absolute thresholds are not
+  stored.
+- `art.threshold_mode` is set only during a detection step: `None` (original
+  behaviour, `RawAPICE`), `'record'` / `'recompute'` (compute, store; each
+  call overwrites, so with loops the last loop's limits stay), `'reuse'`
+  (stored limits; recomputed with a warning when the key, the parameter hash
+  or the rule do not match, and per channel for channels without a stored
+  limit).
+- Detection steps and methods take `thresholds='record'` (default);
+  `preprocess_apice_default` / `run_preprocessing` take
+  `thresholds_after_correction='reuse'` (default) or `'recompute'`; the mode
+  is recorded in the history. Entries are saved in the sidecar.
+- Recording does not change any detection (tests); the pipeline with
+  `'reuse'` marks a subset of what `'recompute'` marks after correction.
+- `tests/test_thresholds.py` (7 tests).
+
 ## 5. Drift correction inside the corrections
 
 Each correction that splices segments (Target PCA, segment-wise spline) runs

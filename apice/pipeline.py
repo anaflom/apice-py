@@ -79,6 +79,7 @@ def run_preprocessing(input_dir,
                       cfg_spline_segments=None,
                       cfg_spline_channels=None,
                       n_jobs=-1,
+                      thresholds_after_correction='reuse',
                       ):
     """Run the default APICE preprocessing workflow over multiple files.
 
@@ -169,6 +170,9 @@ def run_preprocessing(input_dir,
         Configuration source for channel-wise spline correction.
     n_jobs : int, default=-1
         Number of parallel jobs for compute-intensive steps.
+    thresholds_after_correction : {'reuse', 'recompute'}, default='reuse'
+        Relative thresholds of the artifact detection after correction (see
+        ``preprocess_apice_default``).
 
     Returns
     -------
@@ -308,6 +312,7 @@ def run_preprocessing(input_dir,
                                             n_jobs=n_jobs,
                                             report=shared_report,
                                             logger=shared_logger,
+                                            thresholds_after_correction=thresholds_after_correction,
                                             )
 
             finally:
@@ -815,6 +820,7 @@ def preprocess_apice_default(raw,
                              n_jobs=-1,
                              report=None,
                              logger=None,
+                             thresholds_after_correction='reuse',
                              ):
     """Run the default APICE artifact-detection and correction pipeline.
 
@@ -875,6 +881,11 @@ def preprocess_apice_default(raw,
     logger : StdOutLogger | None, default=None
         An existing logger whose stdout redirect is already active.  When
         provided the function will not create, redirect, or close a new logger.
+    thresholds_after_correction : {'reuse', 'recompute'}, default='reuse'
+        Relative thresholds of the artifact detection after correction:
+        'reuse' applies those set by the artifact detection before correction
+        (its last loop); 'recompute' computes them again on the corrected data
+        (the original APICE behaviour). See ``apice.thresholds``.
 
     Returns
     -------
@@ -914,6 +925,10 @@ def preprocess_apice_default(raw,
     if file_name is None and (save_data or save_summary or (_owns_report and save_report) or _owns_logger):
         raise ValueError("file_name must be provided if any of the saving options is True, to use as part of the file name for the saved files")
     
+    if thresholds_after_correction not in ('reuse', 'recompute'):
+        raise ValueError("thresholds_after_correction must be 'reuse' or 'recompute', "
+                         f"got {thresholds_after_correction!r}")
+
     # Check the filter frequencies
     if l_freq is None:
         l_freq=0.1
@@ -1065,8 +1080,9 @@ def preprocess_apice_default(raw,
     Filter(raw, l_freq=l_freq, h_freq=None, n_jobs=n_jobs)
     summary.add_to_summary('artifacts_correction_TargetPCA', raw, overwrite=True, artifacts=art)
 
-    # Detect artifacts
-    art.detect_artifacts(raw, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
+    # Detect artifacts (its relative thresholds are stored for the detection after correction)
+    art.detect_artifacts(raw, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts,
+                         thresholds='record')
     art.deal_with_reference_channels(raw, reference_channels)
     summary.add_to_summary('artifacts_detection_Artifacts', raw, overwrite=True, artifacts=art)
 
@@ -1101,7 +1117,8 @@ def preprocess_apice_default(raw,
     summary.add_to_summary('artifacts_correction_BadChannels', raw, overwrite=True, artifacts=art)
 
     # Re-detect bad data after correction to check if there are still bad channels or time segments that need to be marked as bad after the correction
-    art.detect_artifacts(raw, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
+    art.detect_artifacts(raw, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts,
+                         thresholds=thresholds_after_correction)
     art.deal_with_reference_channels(raw, reference_channels)
     summary.add_to_summary('artifacts_detection_ArtifactsPostCorrection', raw, overwrite=True, artifacts=art)
 
