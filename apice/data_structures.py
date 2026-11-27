@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from apice.utils import (print_header, get_onset_and_duration, get_cfg)
 from apice.artifacts_structure import ArtifactsEpochs, ArtifactsRaw
 from apice.artifacts_rejection import run_algorithms
+from apice import epochs_rejection
 from apice.artifacts_correction import (TargetPCA, ChannelsSphericalSplineInterpolation, SegmentSphericalSplineInterpolation)
 
 
@@ -1411,129 +1412,24 @@ class EpochsAPICE(mne.EpochsArray):
     def define_bad_epochs(self, bad_data = 1, bad_time = 0, bad_channel = 0.3, lim_dist=2, lim_gfp=2):
         """Run all bad-epoch criteria and update ``BE``.
 
-        Parameters
-        ----------
-        bad_data : float, default=1
-            Threshold on bad channel-time proportion per epoch.
-        bad_time : float, default=0
-            Threshold on bad-time proportion per epoch.
-        bad_channel : float, default=0.3
-            Threshold on bad-channel proportion per epoch.
-        lim_dist : float | None, default=2
-            Distance-to-average-ERP threshold.
-        lim_gfp : float | None, default=2
-            Global field power threshold.
-
-        Returns
-        -------
-        None
-            Updates ``self.artifacts.BE`` in place.
+        See :func:`apice.epochs_rejection.define_bad_epochs`.
         """
-        self.define_bad_epochs_artifacts(bad_data=bad_data, bad_time=bad_time, bad_channel=bad_channel, keeppre=False)
-        if lim_dist is not None:
-            self.define_bad_epochs_dist(lim_dist=lim_dist, keeppre=True)
-        if lim_gfp is not None:
-            self.define_bad_epochs_gfp(lim_gfp=lim_gfp, keeppre=True)
+        epochs_rejection.define_bad_epochs(self, self.artifacts, bad_data=bad_data, bad_time=bad_time,
+                                           bad_channel=bad_channel, lim_dist=lim_dist, lim_gfp=lim_gfp)
 
     def _update_rejection_reasons(self, be_vector, reason, keeppre):
-        """Update per-epoch rejection reasons.
-
-        Parameters
-        ----------
-        be_vector : numpy.ndarray
-            Boolean vector of length ``n_epochs``; True = epoch rejected by
-            this criterion.
-        reason : str
-            Label identifying the criterion (e.g. ``'artifacts'``,
-            ``'distance'``, ``'gfp'``).
-        keeppre : bool
-            When False, reset all existing reasons before recording the new
-            ones (consistent with the ``set_be`` overwrite semantics).
-        """
-        n_epochs = len(self.artifacts.rejection_reasons)
-        be_vector = np.reshape(be_vector, n_epochs)
-        if not keeppre:
-            self.artifacts.rejection_reasons = [set() for _ in range(n_epochs)]
-        for ep, flagged in enumerate(be_vector):
-            if flagged:
-                self.artifacts.rejection_reasons[ep].add(reason)
+        """Update per-epoch rejection reasons (see ``epochs_rejection.update_rejection_reasons``)."""
+        epochs_rejection.update_rejection_reasons(self.artifacts, be_vector, reason, keeppre)
 
     def define_bad_epochs_artifacts(self, bad_data = 1, bad_time = 0, bad_channel = 0.3,
                         tmin=None, tmax=None, keeppre=True):
         """Flag bad epochs using artifact-mask proportions.
 
-        Parameters
-        ----------
-        bad_data : float, default=1
-            Maximum allowed ``BCT`` proportion per epoch.
-        bad_time : float, default=0
-            Maximum allowed ``BT`` proportion per epoch.
-        bad_channel : float, default=0.3
-            Maximum allowed ``BC`` proportion per epoch.
-        tmin : float | None, default=None
-            Start time (seconds) of evaluation window. None (or an empty
-            list, for backward compatibility) uses the first epoch sample.
-            ``0`` is a valid value.
-        tmax : float | None, default=None
-            End time (seconds) of evaluation window. None (or an empty list)
-            uses the last epoch sample. ``0`` is a valid value.
-        keeppre : bool, default=True
-            If True, keep previously flagged bad epochs.
-
-        Returns
-        -------
-        bad_epochs : numpy.ndarray
-            Boolean vector indicating epochs flagged by this criterion.
+        See :func:`apice.epochs_rejection.define_bad_epochs_artifacts`.
         """
-
-        print('\nIdentifying bad epochs based on the amount of bad data...')
-
-        # initialize some stuff
-        n_electrodes, n_samples, n_epochs = self.get_data_size()
-
-        # Find the times to consider
-        if tmin is None or (isinstance(tmin, (list, tuple)) and len(tmin) == 0):
-            tmin = self.times[0]
-        if tmax is None or (isinstance(tmax, (list, tuple)) and len(tmax) == 0):
-            tmax = self.times[-1]
-        idx_t = (self.times >= tmin) & (self.times <= tmax)
-        n_samples = np.sum(idx_t)
-
-        # get rejection
-        bct = self.artifacts.BCT
-        bt = self.artifacts.BT
-        bc = self.artifacts.BC
-        
-        # get rejected data
-        TOT = np.empty((n_epochs, 3))
-        TOT[:] = np.nan
-        TOT[:, 0] = np.sum(np.sum(bct[:, :, idx_t], axis=1), axis=1) / (n_samples * n_electrodes)
-        TOT[:, 1] = np.squeeze(np.sum(bt[:, :, idx_t], axis=2) / n_samples)
-        TOT[:, 2] = np.squeeze(np.sum(bc, axis=1) / n_electrodes)
-
-        # get bad epochs
-        thresh = [bad_data, bad_time, bad_channel]
-        R = TOT > np.tile(thresh, [n_epochs, 1])
-        bad_epochs = np.any(R, axis=1)
-        
-        # set the artifacts
-        be_old = self.artifacts.BE.copy()
-        if keeppre:
-            self.artifacts.update_be(bad_epochs)
-        else:
-            self.artifacts.set_be(bad_epochs)
-            
-        # Display rejected data
-        be_new = np.logical_and(bad_epochs.ravel(), be_old.ravel()==False)
-        print('--> Rejected epochs by this algorithm: {:n} out of {:n} ({:.1%})'.format(np.sum(bad_epochs), n_epochs, np.sum(bad_epochs)/n_epochs))
-        print('    --> BCT threshold {:.2f}: {:n} ({:.1%})'.format(thresh[0], np.sum(R[:, 0]), np.sum(R[:, 0]) / n_epochs))
-        print('    --> BT threshold {:.2f}: {:n} ({:.1%})'.format(thresh[1], np.sum(R[:, 1]), np.sum(R[:, 1]) / n_epochs))
-        print('    --> BC threshold {:.2f}: {:n} ({:.1%})'.format(thresh[2], np.sum(R[:, 2]), np.sum(R[:, 2]) / n_epochs))
-        print('--> Total rejected epochs:             {:n} out of {:n} ({:.1%})'.format(np.sum(self.artifacts.BE[:]), n_epochs, np.sum(self.artifacts.BE[:])/n_epochs))
-        print('--> New rejected epochs:               {:n} out of {:n} ({:.1%})'.format(np.sum(be_new), n_epochs, np.sum(be_new)/n_epochs))    
-
-        self._update_rejection_reasons(bad_epochs, 'artifacts', keeppre)
-        return bad_epochs
+        return epochs_rejection.define_bad_epochs_artifacts(
+            self, self.artifacts, bad_data=bad_data, bad_time=bad_time, bad_channel=bad_channel,
+            tmin=tmin, tmax=tmax, keeppre=keeppre)
 
     def define_bad_epochs_dist(self, 
                             lim_dist = 2, lim_bad_time_dist = None, lim_mean_dist = None, lim_max_dist=None, 
@@ -1541,189 +1437,13 @@ class EpochsAPICE(mne.EpochsArray):
                             l_freq_filter=None, h_freq_filter=None, keeppre=True):
         """Flag bad epochs using distance to the average ERP.
 
-        Parameters
-        ----------
-        lim_dist : float, default=2
-            Main distance threshold.
-        lim_bad_time_dist : float | None, default=None
-            Threshold on proportion of samples above distance threshold.
-        lim_mean_dist : float | None, default=None
-            Threshold on mean distance per epoch.
-        lim_max_dist : float | None, default=None
-            Threshold on maximum distance per epoch.
-        relative : bool, default=True
-            If True, derive thresholds from data percentiles.
-        maxloops : int, default=1
-            Maximum iterative rejection loops.
-        where : list, default=[]
-            Time window ``[tmin, tmax]`` in seconds.
-        rmvmean : bool, default=False
-            If True, remove per-channel temporal mean before distance.
-        normdist : bool, default=True
-            If True, z-normalize distances across samples.
-        l_freq_filter : float | None, default=None
-            Optional low cutoff for pre-filtering.
-        h_freq_filter : float | None, default=None
-            Optional high cutoff for pre-filtering.
-        keeppre : bool, default=True
-            If True, keep previously rejected epochs.
-
-        Returns
-        -------
-        be_dist : numpy.ndarray
-            Boolean vector indicating epochs rejected by distance criteria.
+        See :func:`apice.epochs_rejection.define_bad_epochs_dist`.
         """
-        
-        print('\nIdentifying bad epochs based on the distance to the average ERP...')
-
-        # None -> default (100 ms worth of samples); 0 disables this criterion
-        if lim_bad_time_dist is None:
-            lim_bad_time_dist = 0.10/(self.times[-1]-self.times[0])  # 100 ms
-        
-        if not where:
-            where = [self.times[0], self.times[-1]]
-            
-        n_electrodes, n_samples, n_epochs = self.get_data_size()
-        be_dist = np.full(n_epochs, False)
-        if n_epochs > 1:
-            
-            epochs_ = self.copy()
-            
-            if keeppre:
-                be_old = self.artifacts.BE.copy()
-                be_old = np.reshape(be_old, n_epochs)
-            else:
-                be_old = np.full(n_epochs, False)
-                    
-            # high pass filter if necessary
-            if l_freq_filter or h_freq_filter:
-                epochs_.filter(l_freq_filter, h_freq_filter)
-            
-            # reference to the mean
-            epochs_.set_eeg_reference(ref_channels='average')
-            
-            # take the data
-            data = epochs_._data.copy()
-            data_avg = epochs_._data.copy()
-            
-            # set as nan datapoints rejected
-            data_avg[self.artifacts.BCT==True] = np.nan
-            
-            # do not considered bad electrodes 
-            el_bad = np.reshape(np.all(self.artifacts.BC, axis=0), n_electrodes)
-            data = data[:,~el_bad,:]
-            data_avg = data_avg[:,~el_bad,:]
-            
-            # keep the times of interes
-            idxtime = np.logical_and(self.times>=where[0], self.times<=where[1])
-            n_smpl = np.sum(idxtime)
-            data = data[:,:,idxtime]
-            data_avg = data_avg[:,:,idxtime]
-            
-            # remove the per-epoch, per-channel temporal mean (from both the
-            # single trials and the data used to build the average)
-            if rmvmean:
-                data = data - np.nanmean(data, axis=2, keepdims=True)
-                data_avg = data_avg - np.nanmean(data_avg, axis=2, keepdims=True)
-
-            # reject epochs having samples that are too far from the average
-            be = be_old.copy()
-            ok = False
-            ci = 1
-            be_dist = np.full(n_epochs, False)
-            while (not ok) and ci<=maxloops and np.any(~be):
-                
-                M = np.nanmean(data_avg[~be,:,:], axis=0)
-                
-                # scale the mean based on the standard deviations (otherwise the mean and the single trial data have differnt amplitudes)
-                sdM = np.nanstd(M,axis=1)
-                d = np.transpose(data, (1,2,0))
-                d = np.reshape(d, (np.shape(d)[0],np.shape(d)[1]*np.shape(d)[2]))
-                sdD = np.nanstd(d,axis=1)
-                M = np.multiply(M,  np.tile(sdD[:,np.newaxis], (1, np.shape(M)[1]))) 
-                M = np.divide(M , np.tile(sdM[:,np.newaxis], (1, np.shape(M)[1])))
-                
-                # compute the distance
-                D = data - np.tile(M[np.newaxis,:,:],(n_epochs, 1, 1))
-                D = np.squeeze(np.sqrt(np.sum(np.multiply(D,D), axis=1)))
-                
-                # log transfomation to have a normal distribution
-                D = np.log(D)    
-                
-                # normalize the distance such that the variance and mean are equal across samples
-                if normdist:
-                    Dmu = np.mean(D[~be,:],axis=0)
-                    Dvar = np.std(D[~be,:],axis=0)
-                    D = D - np.tile(Dmu[np.newaxis,:], (np.shape(D)[0], 1))
-                    D = np.divide(D, np.tile(Dvar[np.newaxis,:], (np.shape(D)[0], 1)) )
-                    
-                # threshold for the distance
-                if relative:
-                    d = D[~be,:]
-                    perc = np.nanpercentile(d[:], [25, 75], method='midpoint')
-                    threshD = perc[1] + lim_dist*(perc[1]-perc[0])
-                else:
-                    threshD = lim_dist
-                RR = D > threshD
-                
-                # threshold for the amount of data too far away
-                if lim_bad_time_dist:
-                    Rt = (np.sum(RR,axis=1)/n_smpl) > lim_bad_time_dist
-                else:
-                    Rt = np.full(n_epochs, False)
-                    
-                # threshold for the mean distance
-                if lim_mean_dist:
-                    if relative:
-                        d = np.mean(D[~be,:],axis=1)
-                        perc = np.nanpercentile(d, [25, 75], method='midpoint')
-                        threshMeanD = perc[1] + lim_mean_dist*(perc[1]-perc[0])
-                    else:
-                        threshMeanD = lim_mean_dist
-                    Rmean = np.mean(D,axis=1) > threshMeanD
-                else:
-                    Rmean = np.full(n_epochs, False)
-                    
-                # threshold for the max distance
-                if lim_max_dist:
-                    if relative:
-                        d = np.max(D[~be,:],axis=1)
-                        perc = np.nanpercentile(d, [25, 75], method='midpoint')
-                        threshMaxD = perc[1] + lim_max_dist*(perc[1]-perc[0])
-                    else:
-                        threshMaxD = lim_max_dist
-                    Rmax = np.max(D,axis=1) > threshMaxD
-                else:
-                    Rmax = np.full(n_epochs, False)
-                    
-                # Rejection vector
-                R = np.logical_or(Rmean, Rmax)
-                R = np.logical_or(R, Rt)  
-                
-                # check if new data was rejected
-                if np.all(np.logical_or(R, be)==be):
-                    ok = True
-                    
-                # update
-                be_dist = np.logical_or(be_dist, R)
-                be = np.logical_or(be, R)
-                ci+=1
-            
-            # Display rejected data
-            be_new = np.logical_and(be==True, be_old==False)
-            print('--> Rejected epochs by this algorithm: {:n} out of {:n} ({:.1%})'.format(np.sum(be_dist), n_epochs, np.sum(be_dist)/n_epochs))
-            print('--> Total rejected epochs:             {:n} out of {:n} ({:.1%})'.format(np.sum(be), n_epochs, np.sum(be)/n_epochs))
-            print('--> New rejected epochs:               {:n} out of {:n} ({:.1%})'.format(np.sum(be_new), n_epochs, np.sum(be_new)/n_epochs))
-            
-            # set the artifacts
-            if keeppre:
-                self.artifacts.update_be(be)
-            else:
-                self.artifacts.set_be(be)
-
-        self._update_rejection_reasons(be_dist, 'distance', keeppre)
-        return be_dist
-
+        return epochs_rejection.define_bad_epochs_dist(
+            self, self.artifacts, lim_dist=lim_dist, lim_bad_time_dist=lim_bad_time_dist,
+            lim_mean_dist=lim_mean_dist, lim_max_dist=lim_max_dist, relative=relative, maxloops=maxloops,
+            where=where, rmvmean=rmvmean, normdist=normdist, l_freq_filter=l_freq_filter,
+            h_freq_filter=h_freq_filter, keeppre=keeppre)
 
     def define_bad_epochs_gfp(self, 
                             lim_gfp = 2, lim_bad_time_gfp = None, lim_mean_gfp = None, lim_max_gfp=None, 
@@ -1731,192 +1451,20 @@ class EpochsAPICE(mne.EpochsArray):
                             l_freq_filter=None, h_freq_filter=None, keeppre=True):
         """Flag bad epochs using global field power (GFP) criteria.
 
-        Parameters
-        ----------
-        lim_gfp : float, default=2
-            Main GFP threshold.
-        lim_bad_time_gfp : float | None, default=None
-            Threshold on proportion of samples above GFP threshold.
-        lim_mean_gfp : float | None, default=None
-            Threshold on mean GFP per epoch.
-        lim_max_gfp : float | None, default=None
-            Threshold on maximum GFP per epoch.
-        relative : bool, default=True
-            If True, derive thresholds from data percentiles.
-        maxloops : int, default=1
-            Reserved for compatibility with distance-based interface.
-        where : list, default=[]
-            Time window ``[tmin, tmax]`` in seconds.
-        l_freq_filter : float | None, default=None
-            Optional low cutoff for pre-filtering.
-        h_freq_filter : float | None, default=None
-            Optional high cutoff for pre-filtering.
-        keeppre : bool, default=True
-            If True, keep previously rejected epochs.
-
-        Returns
-        -------
-        be_gfp : numpy.ndarray
-            Boolean vector indicating epochs rejected by GFP criteria.
+        See :func:`apice.epochs_rejection.define_bad_epochs_gfp`.
         """
-        
-        print('\nIdentifying bad epochs based on the GFP...')
-
-        # None -> default (100 ms worth of samples); 0 disables this criterion
-        if lim_bad_time_gfp is None:
-            lim_bad_time_gfp = 0.10/(self.times[-1]-self.times[0])  # 100 ms
-        
-        if not where:
-            where = [self.times[0], self.times[-1]]
-            
-        n_electrodes, n_samples, n_epochs = self.get_data_size()
-        be_gfp = np.full(n_epochs, False)
-        if n_epochs > 1:
-            
-            epochs_ = self.copy()
-            
-            if keeppre:
-                be_old = self.artifacts.BE.copy()
-                be_old = np.reshape(be_old, n_epochs)
-            else:
-                be_old = np.full(n_epochs, False)
-                    
-            # high pass filter if necessary
-            if l_freq_filter or h_freq_filter:
-                epochs_.filter(l_freq_filter, h_freq_filter)
-            
-            # reference to the mean
-            epochs_.set_eeg_reference(ref_channels='average')
-            
-            # take the data
-            data = epochs_._data.copy()
-            
-            # do not considered bad electrodes 
-            el_bad = np.reshape(np.all(self.artifacts.BC, axis=0), n_electrodes)
-            data = data[:,~el_bad,:]
-            
-            # keep the times of interest
-            idxtime = np.logical_and(self.times>=where[0], self.times<=where[1])
-            n_smpl = np.sum(idxtime)
-            data = data[:,:,idxtime]
-            
-            # compute GFP
-            GFP = np.std(data.copy(),axis=1)
-            
-            # log transformation to have a normal distribution
-            GFP = np.log(GFP)    
-            
-            # reject epochs having a too big GFP 
-            # ---------------------------------------------------------------------S
-            be = be_old.copy()
-            be_gfp = np.full(n_epochs, False)
-                
-            # threshold for the GFP
-            if relative:
-                d = GFP[~be,:]
-                perc = np.nanpercentile(d[:], [25, 75], method='midpoint')
-                threshGFP = perc[1] + lim_gfp*(perc[1]-perc[0])
-            else:
-                threshGFP = lim_gfp
-            RR = GFP > threshGFP
-            
-            # threshold for the amount of data too far away
-            if lim_bad_time_gfp:
-                Rt = (np.sum(RR,axis=1)/n_smpl) > lim_bad_time_gfp
-            else:
-                Rt = np.full(n_epochs, False)
-                
-            # threshold for the mean GFP
-            if lim_mean_gfp:
-                if relative:
-                    d = np.mean(GFP[~be,:],axis=1)
-                    perc = np.nanpercentile(d, [25, 75], method='midpoint')
-                    threshMeanGFP = perc[1] + lim_mean_gfp*(perc[1]-perc[0])
-                else:
-                    threshMeanGFP = lim_mean_gfp
-                Rmean = np.mean(GFP,axis=1) > threshMeanGFP
-            else:
-                Rmean = np.full(n_epochs, False)
-                
-            # threshold for the max distance
-            if lim_max_gfp:
-                if relative:
-                    d = np.max(GFP[~be,:],axis=1)
-                    perc = np.nanpercentile(d, [25, 75], method='midpoint')
-                    threshMaxGFP = perc[1] + lim_max_gfp*(perc[1]-perc[0])
-                else:
-                    threshMaxGFP = lim_max_gfp
-                Rmax = np.max(GFP,axis=1) > threshMaxGFP
-            else:
-                Rmax = np.full(n_epochs, False)
-                
-            # Rejection vector
-            R = np.logical_or(Rmean, Rmax)
-            R = np.logical_or(R, Rt)  
-                
-            # update
-            be_gfp = np.logical_or(be_gfp, R)
-            be = np.logical_or(be, R)
-            
-            # Display rejected data
-            be_new = np.logical_and(be==True, be_old==False)
-            print('--> Rejected epochs by this algorithm: {:n} out of {:n} ({:.1%})'.format(np.sum(be_gfp), n_epochs, np.sum(be_gfp)/n_epochs))
-            print('--> Total rejected epochs:             {:n} out of {:n} ({:.1%})'.format(np.sum(be), n_epochs, np.sum(be)/n_epochs))
-            print('--> New rejected epochs:               {:n} out of {:n} ({:.1%})'.format(np.sum(be_new), n_epochs, np.sum(be_new)/n_epochs))
-            
-            # set the artifacts
-            if keeppre:
-                self.artifacts.update_be(be)
-            else:
-                self.artifacts.set_be(be)
-
-        self._update_rejection_reasons(be_gfp, 'gfp', keeppre)
-        return be_gfp
-
+        return epochs_rejection.define_bad_epochs_gfp(
+            self, self.artifacts, lim_gfp=lim_gfp, lim_bad_time_gfp=lim_bad_time_gfp,
+            lim_mean_gfp=lim_mean_gfp, lim_max_gfp=lim_max_gfp, relative=relative, maxloops=maxloops,
+            where=where, l_freq_filter=l_freq_filter, h_freq_filter=h_freq_filter, keeppre=keeppre)
 
     def define_bad_epochs_manual(self, bad_epochs, rejection_reason='manual', keeppre=True):
         """Flag bad epochs using an arbitrary boolean vector.
 
-        Parameters
-        ----------
-        bad_epochs : array-like of bool
-            Boolean vector of length ``n_epochs``.  ``True`` marks an epoch
-            as bad.
-        rejection_reason : str, default='manual'
-            Label to record in ``rejection_reasons`` for each flagged epoch.
-            If an epoch was already flagged by another criterion, this label
-            is added to its existing reasons.
-        keeppre : bool, default=True
-            If True, keep previously rejected epochs.  If False, reset ``BE``
-            to only reflect this vector.
-
-        Returns
-        -------
-        bad_epochs : numpy.ndarray
-            Boolean vector (same as input, cast to ndarray).
+        See :func:`apice.epochs_rejection.define_bad_epochs_manual`.
         """
-        bad_epochs = np.asarray(bad_epochs, dtype=bool)
-        n_epochs = len(self.artifacts.BE)
-        if bad_epochs.shape[0] != n_epochs:
-            raise ValueError(
-                f"bad_epochs length ({bad_epochs.shape[0]}) does not match "
-                f"number of epochs ({n_epochs})."
-            )
-
-        if keeppre:
-            self.artifacts.update_be(bad_epochs)
-        else:
-            self.artifacts.set_be(bad_epochs)
-
-        self._update_rejection_reasons(bad_epochs, rejection_reason, keeppre)
-
-        n_flagged = int(np.sum(bad_epochs))
-        print(f'\nManual epoch rejection ({rejection_reason!r})...')
-        print(f'--> Rejected epochs by this criterion: {n_flagged} out of {n_epochs} ({n_flagged / n_epochs:.1%})')
-        print(f'--> Total rejected epochs:             {int(np.sum(self.artifacts.BE))} out of {n_epochs} ({np.sum(self.artifacts.BE) / n_epochs:.1%})')
-
-        return bad_epochs
-
+        return epochs_rejection.define_bad_epochs_manual(self.artifacts, bad_epochs,
+                                                         rejection_reason=rejection_reason, keeppre=keeppre)
 
     def remove_bad_epochs(self, reasons=None):
         """Drop bad epochs and synchronize artifact matrices.
@@ -1936,18 +1484,7 @@ class EpochsAPICE(mne.EpochsArray):
             Removes rows corresponding to rejected epochs from data and masks.
         """
 
-        if reasons is None:
-            # Remove all bad epochs
-            to_drop = self.artifacts.BE.copy()
-        else:
-            if isinstance(reasons, str):
-                reasons = [reasons]
-            reasons = set(reasons)
-            to_drop = np.array([
-                bool(r & reasons)
-                for r in self.artifacts.rejection_reasons
-            ])
-
+        to_drop = epochs_rejection.epochs_to_remove(self.artifacts, reasons)
         # Drop the selected epochs; the artifact matrices follow (_getitem)
         self.drop(np.asarray(to_drop, dtype=bool), reason='bad epoch')
 
@@ -2004,63 +1541,17 @@ class EpochsAPICE(mne.EpochsArray):
     def deal_with_reference_channels(self, reference_channels):
         """Ensure reference channels are handled consistently in epoch masks.
 
-        Parameters
-        ----------
-        reference_channels : list of str | None
-            Channel names that should not be marked as globally bad channels.
-
-        Returns
-        -------
-        None
+        See :func:`apice.epochs_rejection.deal_with_reference_channels`.
         """
-        if reference_channels is not None:
-            idx_reference_channels = [self.ch_names.index(ch) for ch in reference_channels if ch in self.ch_names]
-            self.artifacts.BC[:, idx_reference_channels, 0] = False  # Ensure reference channels are not marked as bad channels in BC
-            self.artifacts.BCT[:, idx_reference_channels, :] = False  # Ensure reference channels are not marked as bad channels in BCT
-            for i in range(self._data.shape[0]):
-                bt = np.asarray(self.artifacts.BT[i, 0, :], dtype=bool)
-                self.artifacts.BCT[i][np.ix_(idx_reference_channels, bt)] = True
-       
+        epochs_rejection.deal_with_reference_channels(self, self.artifacts, reference_channels)
 
     def plot_percentage_of_bad_data_across_sensors(self):
         """Plot topographic percentage of bad data per channel across epochs.
 
-        Returns
-        -------
-        fig : matplotlib.figure.Figure
-            Generated topomap figure.
+        See :func:`apice.epochs_rejection.plot_percentage_of_bad_data_across_sensors`.
         """
+        return epochs_rejection.plot_percentage_of_bad_data_across_sensors(self, self.artifacts)
 
-        from matplotlib import pyplot as plt
-
-        # Get the percentage of bad data per electrodes
-        data = []
-        for i, ch in enumerate(self.ch_names):
-            idx_t = self.artifacts.BT[:, 0, :]==False
-            bct_i = self.artifacts.BCT[:, i, :]
-            n_bads = np.sum(bct_i[idx_t])
-            n_per = (n_bads / np.sum(idx_t)) * 100
-            data.append(n_per)
-        
-        # Create a figure explicitly
-        fig, ax = plt.subplots()
-        
-        # Plot the topomap
-        im, _ = mne.viz.plot_topomap(data, self.info, 
-                            ch_type='eeg', 
-                            names=self.ch_names, 
-                            size=4, 
-                            cmap='viridis',
-                            axes=ax,
-                            show=False)
-
-        # Add a colorbar
-        cbar = plt.colorbar(im, ax=ax)
-        cbar.set_label('Percentage of bad data (%)')  # More descriptive label
-
-        # Return the figure instead of the image
-        return fig
-    
     def plot_artifact_structure(self, artifact='all',time_step=50, color_scheme='turbo'):
         """Plot epoch artifact masks.
 
@@ -2103,92 +1594,6 @@ class EpochsAPICE(mne.EpochsArray):
     def plot_rejection_summary(self):
         """Visualize epoch rejection with per-epoch rejection reasons.
 
-        The figure has two panels:
-
-        - **Top**: bar chart with one bar per epoch, coloured red (rejected)
-          or green (good).  The title shows the total count.
-        - **Bottom**: heatmap matrix where rows are rejection criteria and
-          columns are epochs.  A coloured cell means that criterion flagged
-          the epoch.
-
-        Returns
-        -------
-        fig : matplotlib.figure.Figure
-            Rejection summary figure.
+        See :func:`apice.epochs_rejection.plot_rejection_summary`.
         """
-        from matplotlib import pyplot as plt
-        from matplotlib.patches import Patch
-
-        reasons_list = self.artifacts.rejection_reasons
-        n_epochs = len(reasons_list)
-
-        all_reasons = sorted(set().union(*reasons_list)) if any(reasons_list) else []
-        is_bad = np.array([bool(r) for r in reasons_list])
-        n_bad = int(np.sum(is_bad))
-
-        n_rows = 2 if all_reasons else 1
-        fig_width = max(10, n_epochs * 0.12)
-        fig, axes = plt.subplots(
-            n_rows, 1,
-            figsize=(fig_width, 3 * n_rows),
-            squeeze=False,
-        )
-
-        # --- top panel: good / bad bar per epoch ---
-        ax0 = axes[0, 0]
-        colors = ['#d62728' if b else '#2ca02c' for b in is_bad]
-        ax0.bar(np.arange(n_epochs), is_bad.astype(int), color=colors, width=1.0, linewidth=0)
-        ax0.set_xlim(-0.5, n_epochs - 0.5)
-        ax0.set_ylim(0, 1.3)
-        ax0.set_yticks([0, 1])
-        ax0.set_yticklabels(['good', 'bad'])
-        ax0.set_xlabel('Epoch index')
-        ax0.set_title(
-            f'Epoch rejection summary  —  {n_bad} / {n_epochs} rejected '
-            f'({n_bad / n_epochs:.1%})'
-        )
-        legend_elements = [
-            Patch(facecolor='#d62728', label=f'Rejected ({n_bad})'),
-            Patch(facecolor='#2ca02c', label=f'Good ({n_epochs - n_bad})'),
-        ]
-        ax0.legend(handles=legend_elements, loc='upper right', fontsize=8)
-
-        # --- bottom panel: reason matrix ---
-        if all_reasons:
-            ax1 = axes[1, 0]
-            reason_colors = plt.cm.tab10(np.linspace(0, 0.9, len(all_reasons)))
-            matrix = np.zeros((len(all_reasons), n_epochs))
-            for ep, ep_reasons in enumerate(reasons_list):
-                for row_idx, r in enumerate(all_reasons):
-                    if r in ep_reasons:
-                        matrix[row_idx, ep] = row_idx + 1
-
-            # grey background for all epochs, colored cells for flagged ones
-            ax1.imshow(
-                is_bad[np.newaxis, :].repeat(len(all_reasons), axis=0),
-                aspect='auto', cmap='Greys', vmin=0, vmax=4,
-                interpolation='none',
-            )
-            for row_idx, r in enumerate(all_reasons):
-                flagged = matrix[row_idx, :] > 0
-                if flagged.any():
-                    ax1.scatter(
-                        np.where(flagged)[0],
-                        np.full(flagged.sum(), row_idx),
-                        marker='s',
-                        s=max(4, 400 / n_epochs),
-                        color=reason_colors[row_idx],
-                        zorder=3,
-                        label=r,
-                    )
-
-            ax1.set_xlim(-0.5, n_epochs - 0.5)
-            ax1.set_ylim(-0.5, len(all_reasons) - 0.5)
-            ax1.set_yticks(range(len(all_reasons)))
-            ax1.set_yticklabels(all_reasons)
-            ax1.set_xlabel('Epoch index')
-            ax1.set_ylabel('Rejection reason')
-            ax1.legend(loc='upper right', fontsize=8, title='Reason')
-
-        plt.tight_layout()
-        return fig
+        return epochs_rejection.plot_rejection_summary(self.artifacts)

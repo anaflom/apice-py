@@ -251,10 +251,86 @@ Found while testing:
 - Detection changes the data at rounding level (relative 1e-16), in
   `RawAPICE` too (detectors subtract and add back); not a real change.
 
-Not yet done (later steps): epochs (BE, reasons to `metadata` / `drop_log`),
-the pipeline (`run_preprocessing` / `run_segmentation` still use `RawAPICE` /
-`EpochsAPICE`), thresholds, migration or removal of `RawAPICE` (then remove
-the xfail of `test_raw_roundtrip_bc_not_implied_by_bct`).
+### 3.6 Epochs and the methods of the Artifacts objects (2026-11-27)
+
+Decided: the processing and plotting methods of `RawAPICE` / `EpochsAPICE`
+become methods of `ArtifactsRaw` / `ArtifactsEpochs` that take the MNE object
+(`art.detect_artifacts(raw)`, `eart.define_bad_epochs(epochs)`); the methods
+that only kept the masks in step with MNE operations are replaced by
+`align_to`, and those moving marks to / from MNE or disk by `export_to`,
+`sync_from`, `incorporate_annotations` and the sidecar.
+
+```python
+raw = mne.io.read_raw_fif(f, preload=True)
+art = ArtifactsRaw.from_raw(raw)             # or: raw, art = read_raw_apice(f)
+art.detect_bad_channels(raw)
+art.correct_target_pca(raw)
+art.detect_artifacts(raw, incorporate=dict(pattern="rater_*", remove=True))
+epochs, eart = art.segment(raw, events, event_id, tmin=-0.2, tmax=0.8, baseline=None)
+eart.define_bad_epochs(epochs)
+eart.remove_bad_epochs(epochs)               # or epochs.drop(...): realigned at the next call
+eart.plot_rejection_summary()
+save_epochs_apice(epochs, eart, "sub-01-epo.fif")
+```
+
+Each method realigns, reads back the user's changes, runs, re-derives BC / BT
+(detection, correction) and exports, changing the MNE object in place;
+`segment` returns new epochs and their artifacts. The steps are also
+available as functions in `apice.steps` (`step(inst, artifacts, ...)`).
+
+Implemented:
+
+- `apice/epochs_rejection.py`: the bad-epoch criteria (`define_bad_epochs`,
+  `_artifacts`, `_dist`, `_gfp`, `_manual`), `epochs_to_remove`,
+  `deal_with_reference_channels`, `plot_rejection_summary`,
+  `plot_percentage_of_bad_data_across_sensors`, as functions of
+  `(epochs, artifacts)`, moved unchanged from `EpochsAPICE`, which now calls
+  them (no change of behaviour; existing tests pass).
+- `apice/artifacts_sync_epochs.py`:
+  - identity: `ch_names`, `sfreq`, times and `selection` (indices of the
+    original events), so epochs are matched after `epochs[...]`, `drop`,
+    `equalize_event_counts`;
+  - `align`: epochs by `selection`, channels by name, crop / decimate /
+    resample (existing `ArtifactsEpochs._select_*`); `AlignmentError` for
+    epochs not in the masks, renamed channels, times beyond the masks;
+  - `export`: `info['bads']` = channels bad in every epoch plus manual bad
+    channels; bad epochs and reasons to `metadata['apice_bad']` /
+    `metadata['apice_reasons']` (BCT, BT, per-epoch BC stay in the sidecar);
+  - `sync`: `info['bads']` edits (`BCmanual` / `BCgood`); `apice_bad`
+    switched by the user (`BEgood` / `BEmanual`, reason `manual`). The user's
+    decisions survive re-running the criteria: the bad epochs are
+    `(BE & ~BEgood) | BEmanual` (`art.bad_epochs()`), used for the export and
+    by `remove_bad_epochs`;
+  - `segment`: as `RawAPICE.segment_continuous_data`, with
+    `reject_by_annotation=False` by default (otherwise MNE drops the epochs
+    overlapping `BAD_apice` bad times at epoching; APICE marks them and
+    `define_bad_epochs` rejects them with a reason);
+  - sidecar `<name>-apice.npz` (e.g. `x-epo-apice.npz`); without it, epochs
+    are rebuilt from `info['bads']` and the metadata columns (warning when
+    they show an APICE output); files of `EpochsAPICE.export`
+    (`-artifacts.csv`) are read without loss.
+- `ArtifactsRaw`: `from_raw`, `detect_*`, `correct_*`,
+  `deal_with_reference_channels`, `segment`,
+  `plot_percentage_of_bad_data_across_sensors`.
+- `ArtifactsEpochs`: `from_epochs`, `align_to`, `export_to`, `sync_from`,
+  `save`, `bad_epochs`, `detect_*`, `correct_*`,
+  `deal_with_reference_channels`, `normalize`, `define_bad_epochs*`,
+  `remove_bad_epochs`, `plot_rejection_summary`,
+  `plot_percentage_of_bad_data_across_sensors` (the other plots already were
+  methods). `define_bcbt` applies `BCgood` / `BCmanual`.
+- Fixed `utils.get_data_size` for plain MNE epochs (it read `n_times`, which
+  Epochs do not have; only `EpochsAPICE` worked).
+- Tests: `tests/test_artifacts_sync_epochs.py` (9): detection, segmentation,
+  bad epochs and removal give the same masks, reasons, selection and data as
+  `RawAPICE` / `EpochsAPICE`; user changes; alignment and its errors;
+  sidecar round trip; no sidecar; legacy `EpochsAPICE` files; normalize and
+  plots.
+
+Not yet done (later steps): incorporating annotations into epochs; the
+pipeline (`run_preprocessing` / `run_segmentation` still use `RawAPICE` /
+`EpochsAPICE`); thresholds; removal of `RawAPICE` / `EpochsAPICE` (then
+remove the xfail of `test_raw_roundtrip_bc_not_implied_by_bct`); the
+`.fif`-only storage.
 
 ## 4. Thresholds as stored objects
 

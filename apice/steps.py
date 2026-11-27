@@ -51,22 +51,41 @@ def prepare(raw, artifacts=None, incorporate=None, verbose=True, **params):
     -------
     artifacts : ArtifactsRaw
     """
-    if not isinstance(raw, mne.io.BaseRaw):
-        raise TypeError(f"Expected an mne.io.Raw, got {type(raw)}")
+    is_epochs = isinstance(raw, mne.BaseEpochs)
+    if not (isinstance(raw, mne.io.BaseRaw) or is_epochs):
+        raise TypeError(f"Expected an mne.io.Raw or mne.Epochs, got {type(raw)}")
     if hasattr(raw, "artifacts"):
-        raise TypeError("prepare expects a plain MNE Raw, not a RawAPICE")
+        raise TypeError("prepare expects a plain MNE object, not a RawAPICE / EpochsAPICE")
     if not raw.preload:
         raw.load_data()
     if artifacts is None:
-        artifacts = _sync.from_mne(raw, verbose=verbose, **params)
+        if is_epochs:
+            from apice import artifacts_sync_epochs as _sync_ep
+            artifacts = _sync_ep.from_mne(raw, verbose=verbose, **params)
+        else:
+            artifacts = _sync.from_mne(raw, verbose=verbose, **params)
     else:
         artifacts.align_to(raw, verbose=verbose)
         artifacts.sync_from(raw, verbose=verbose)
     if isinstance(incorporate, dict):
         incorporate = [incorporate]
+    if incorporate and is_epochs:
+        raise NotImplementedError("incorporating annotations is only available for continuous data")
     for kw in incorporate or []:
         artifacts.incorporate_annotations(raw, verbose=verbose, **kw)
     return artifacts
+
+
+def run_on_artifacts(inst, artifacts, func, step=None, cfg=None, verbose=True):
+    """Generic step: prepare, run ``func(inst)`` (which may use ``artifacts``),
+    record it in the history and export the marks. For steps that do not
+    re-derive BC / BT (bad-epoch criteria, normalization, ...)."""
+    artifacts = prepare(inst, artifacts, verbose=verbose)
+    if step is not None:
+        _record(artifacts, step, cfg)
+    func(inst)
+    artifacts.export_to(inst)
+    return inst, artifacts
 
 
 def _apice_version():
@@ -247,4 +266,72 @@ def save_raw_apice(raw, artifacts, fname, overwrite=False, verbose=True):
     artifacts = prepare(raw, artifacts, verbose=verbose)
     artifacts.export_to(raw)
     raw.save(fname, overwrite=overwrite, verbose="ERROR")
+    artifacts.save(_sync.sidecar_path(fname), overwrite=overwrite)
+
+
+# ------------------------------------------------------------------- epochs
+def segment(raw, artifacts, events, event_id, reject_by_annotation=False, verbose=True, **epoching_kwargs):
+    """Epoch ``raw`` and transfer its artifact masks.
+
+    Returns plain ``mne.Epochs`` (loaded) and their ``ArtifactsEpochs``; the
+    bad epochs and reasons go to ``epochs.metadata`` (``apice_bad``,
+    ``apice_reasons``). ``reject_by_annotation=False`` by default, so the
+    ``BAD_apice`` bad times do not make MNE drop epochs at epoching: APICE
+    marks them and ``define_bad_epochs`` decides (with reasons).
+    ``epoching_kwargs`` go to ``mne.Epochs`` (tmin, tmax, baseline, ...).
+    """
+    from apice import artifacts_sync_epochs as _sync_ep
+    artifacts = prepare(raw, artifacts, verbose=verbose)
+    return _sync_ep.segment(raw, artifacts, events, event_id, reject_by_annotation=reject_by_annotation,
+                            verbose=verbose, **epoching_kwargs)
+
+
+def read_epochs_apice(fname, verbose=True, **params):
+    """Read an epochs ``.fif`` file and its APICE sidecar (``<name>-apice.npz``).
+
+    Without a sidecar (or one that cannot be realigned), the artifacts are
+    rebuilt from ``info['bads']`` and the ``apice_bad`` / ``apice_reasons``
+    metadata columns, with a warning when those columns show it is an APICE
+    output (BCT, BT and the per-epoch bad channels are then lost). Epochs saved
+    by ``EpochsAPICE.export`` (``-artifacts.csv``) are read without loss.
+
+    Returns
+    -------
+    epochs : mne.Epochs
+    artifacts : ArtifactsEpochs
+    """
+    from apice import artifacts_sync_epochs as _sync_ep
+    epochs = mne.read_epochs(fname, preload=True, verbose="ERROR")
+    side = _sync.sidecar_path(fname)
+    legacy = Path(fname).with_name(Path(fname).stem + "-artifacts.csv")
+    if side.exists():
+        try:
+            art = _sync_ep.read(side, epochs, verbose=verbose)
+        except _sync.AlignmentError as err:
+            warnings.warn(f"{side.name} does not match {Path(fname).name} ({err}); artifacts rebuilt "
+                          "from info['bads'] and the metadata", stacklevel=2)
+        else:
+            art.sync_from(epochs, verbose=verbose)
+            return epochs, art
+    elif legacy.exists():
+        from apice.io import load_epochapice
+        ep = load_epochapice(fname, verbose="ERROR")
+        art = ep.artifacts
+        from apice.artifacts_sync_epochs import init_layers
+        bcm = art.BCmanual.copy()
+        init_layers(art, epochs)
+        art.BCmanual = bcm
+        art.export_to(epochs)
+        return epochs, art
+    elif epochs.metadata is not None and _sync_ep.BAD_COLUMN in epochs.metadata.columns:
+        warnings.warn(f"no APICE sidecar file ({side.name}); artifacts rebuilt from info['bads'] and the "
+                      "epochs metadata (channel-time masks and the rest are lost)", stacklevel=2)
+    return epochs, _sync_ep.from_mne(epochs, verbose=verbose, **params)
+
+
+def save_epochs_apice(epochs, artifacts, fname, overwrite=False, verbose=True):
+    """Export the marks to ``epochs``, save them as ``.fif`` and the artifacts as the sidecar."""
+    artifacts = prepare(epochs, artifacts, verbose=verbose)
+    artifacts.export_to(epochs)
+    epochs.save(fname, overwrite=overwrite, verbose="ERROR")
     artifacts.save(_sync.sidecar_path(fname), overwrite=overwrite)

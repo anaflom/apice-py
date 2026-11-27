@@ -493,11 +493,11 @@ def get_data_size(obj):
 
     # Prefer metadata attributes to avoid loading full data arrays when possible.
     n_channels = len(obj.ch_names)
-    n_samples = int(obj.n_times)
+    n_samples = len(obj.times)  # Epochs have no n_times
 
     if isinstance(obj, mne.io.BaseRaw):
         n_epochs = 1
-    elif isinstance(obj, mne.Epochs):
+    elif isinstance(obj, mne.BaseEpochs):  # also EpochsArray (not a subclass of mne.Epochs)
         n_epochs = len(obj)
     else:
         raise TypeError(f"Unsupported object type for get_data_size: {type(obj)}")

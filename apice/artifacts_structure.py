@@ -789,6 +789,72 @@ class ArtifactsRaw(Artifacts):
             init_layers(self)
 
     # ---- plain MNE objects (architecture step 1, see apice.artifacts_sync)
+    @classmethod
+    def from_raw(cls, raw, verbose=True, **params):
+        """Artifacts for a plain MNE Raw: ``info['bads']`` -> manual bad
+        channels, ``BAD_apice`` annotations and legacy APICE labels read
+        (other annotations: see ``incorporate_annotations``)."""
+        from apice.artifacts_sync import from_mne
+        return from_mne(raw, verbose=verbose, **params)
+
+    def detect_bad_channels(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True):
+        """Detect bad channels (see ``apice.steps.detect_bad_channels``)."""
+        from apice import steps
+        steps.detect_bad_channels(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq,
+                                  incorporate=incorporate, verbose=verbose)
+        return self
+
+    def detect_glitches(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True):
+        """Detect glitches (see ``apice.steps.detect_glitches``)."""
+        from apice import steps
+        steps.detect_glitches(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq,
+                              incorporate=incorporate, verbose=verbose)
+        return self
+
+    def detect_artifacts(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True):
+        """Detect artifacts (see ``apice.steps.detect_artifacts``)."""
+        from apice import steps
+        steps.detect_artifacts(raw, self, cfg=cfg, l_freq=l_freq, h_freq=h_freq,
+                               incorporate=incorporate, verbose=verbose)
+        return self
+
+    def correct_target_pca(self, raw, cfg=None, incorporate=None, verbose=True):
+        """Target PCA correction (see ``apice.steps.correct_target_pca``)."""
+        from apice import steps
+        steps.correct_target_pca(raw, self, cfg=cfg, incorporate=incorporate, verbose=verbose)
+        return self
+
+    def correct_spline_segments(self, raw, cfg=None, incorporate=None, verbose=True):
+        """Segment-wise spline correction (see ``apice.steps.correct_spline_segments``)."""
+        from apice import steps
+        steps.correct_spline_segments(raw, self, cfg=cfg, incorporate=incorporate, verbose=verbose)
+        return self
+
+    def correct_spline_channels(self, raw, cfg=None, incorporate=None, verbose=True):
+        """Channel-wise spline correction (see ``apice.steps.correct_spline_channels``)."""
+        from apice import steps
+        steps.correct_spline_channels(raw, self, cfg=cfg, incorporate=incorporate, verbose=verbose)
+        return self
+
+    def deal_with_reference_channels(self, raw, reference_channels):
+        """Reference channels are never bad channels (BCT bad only at bad times)."""
+        from apice import steps, epochs_rejection as er
+        steps.run_on_artifacts(raw, self, lambda r: er.deal_with_reference_channels(r, self, reference_channels),
+                               step="deal_with_reference_channels",
+                               cfg=dict(reference_channels=reference_channels))
+        return self
+
+    def segment(self, raw, events, event_id, reject_by_annotation=False, verbose=True, **epoching_kwargs):
+        """Epoch ``raw``; returns ``(epochs, artifacts_epochs)`` (see ``apice.steps.segment``)."""
+        from apice import steps
+        return steps.segment(raw, self, events, event_id, reject_by_annotation=reject_by_annotation,
+                             verbose=verbose, **epoching_kwargs)
+
+    def plot_percentage_of_bad_data_across_sensors(self, raw):
+        """Topographic percentage of bad data per channel (bad times excluded)."""
+        from apice import epochs_rejection as er
+        return er.plot_percentage_of_bad_data_across_sensors(raw, self)
+
     def align_to(self, raw, verbose=True):
         """Realign the masks to ``raw`` after MNE operations (channels by name,
         time by absolute sample). Raises ``AlignmentError`` when impossible."""
@@ -1189,6 +1255,159 @@ class ArtifactsEpochs(Artifacts):
             kwargs = get_cfg(None, 'define_bcbt_epochs_config.json')
         super().__init__(epochs, **kwargs)
         self.rejection_reasons = [set() for _ in range(self.n_epochs)]
+        if hasattr(self, 'n_channels'):
+            # identity of the epochs and provenance layers (architecture step 3)
+            from apice.artifacts_sync_epochs import init_layers
+            init_layers(self, epochs)
+
+    # ---- plain MNE epochs (architecture step 3, see apice.artifacts_sync_epochs)
+    @classmethod
+    def from_epochs(cls, epochs, verbose=True, **params):
+        """Artifacts for plain MNE epochs (``info['bads']`` -> manual bad channels;
+        an ``apice_bad`` metadata column -> bad epochs)."""
+        from apice.artifacts_sync_epochs import from_mne
+        return from_mne(epochs, verbose=verbose, **params)
+
+    def align_to(self, epochs, verbose=True):
+        """Realign the masks to ``epochs`` after MNE operations (epochs by
+        ``selection``, channels by name, samples by time)."""
+        from apice.artifacts_sync_epochs import align
+        return align(self, epochs, verbose=verbose)
+
+    def export_to(self, epochs):
+        """Bad channels to ``info['bads']``, bad epochs and reasons to ``epochs.metadata``."""
+        from apice.artifacts_sync_epochs import export
+        export(self, epochs)
+
+    def sync_from(self, epochs, verbose=True):
+        """Read back changes to APICE's marks (``info['bads']``, ``metadata['apice_bad']``)."""
+        from apice.artifacts_sync_epochs import sync
+        return sync(self, epochs, verbose=verbose)
+
+    def save(self, fname, overwrite=False):
+        """Save to a sidecar file (.npz)."""
+        from apice.artifacts_sync_epochs import save
+        save(self, fname, overwrite=overwrite)
+
+    def bad_epochs(self):
+        """Bad epochs including the user's decisions: (BE & ~BEgood) | BEmanual."""
+        from apice.artifacts_sync_epochs import be_view
+        return be_view(self)
+
+    def _step(self, epochs, func, step=None, cfg=None):
+        from apice import steps
+        return steps.run_on_artifacts(epochs, self, func, step=step, cfg=cfg)
+
+    def detect_bad_channels(self, epochs, cfg=None, verbose=True):
+        """Detect bad channels (see ``apice.steps.detect_bad_channels``)."""
+        from apice import steps
+        steps.detect_bad_channels(epochs, self, cfg=cfg, verbose=verbose)
+        return self
+
+    def detect_glitches(self, epochs, cfg=None, verbose=True):
+        """Detect glitches (see ``apice.steps.detect_glitches``)."""
+        from apice import steps
+        steps.detect_glitches(epochs, self, cfg=cfg, verbose=verbose)
+        return self
+
+    def detect_artifacts(self, epochs, cfg=None, verbose=True):
+        """Detect artifacts (see ``apice.steps.detect_artifacts``)."""
+        from apice import steps
+        steps.detect_artifacts(epochs, self, cfg=cfg, verbose=verbose)
+        return self
+
+    def correct_target_pca(self, epochs, cfg=None, verbose=True):
+        """Target PCA correction (see ``apice.steps.correct_target_pca``)."""
+        from apice import steps
+        steps.correct_target_pca(epochs, self, cfg=cfg, verbose=verbose)
+        return self
+
+    def correct_spline_segments(self, epochs, cfg=None, verbose=True):
+        """Segment-wise spline correction (see ``apice.steps.correct_spline_segments``)."""
+        from apice import steps
+        steps.correct_spline_segments(epochs, self, cfg=cfg, verbose=verbose)
+        return self
+
+    def correct_spline_channels(self, epochs, cfg=None, verbose=True):
+        """Channel-wise spline correction (see ``apice.steps.correct_spline_channels``)."""
+        from apice import steps
+        steps.correct_spline_channels(epochs, self, cfg=cfg, verbose=verbose)
+        return self
+
+    def deal_with_reference_channels(self, epochs, reference_channels):
+        """Reference channels are never bad channels (BCT bad only at bad times)."""
+        from apice import epochs_rejection as er
+        self._step(epochs, lambda e: er.deal_with_reference_channels(e, self, reference_channels),
+                   step="deal_with_reference_channels", cfg=dict(reference_channels=reference_channels))
+        return self
+
+    def normalize(self, epochs, **kwargs):
+        """Normalize the epoch data in place (see ``data_structures.normalize_epochs``)."""
+        from apice.data_structures import normalize_epochs
+        self._step(epochs, lambda e: normalize_epochs(e, **kwargs), step="normalize", cfg=kwargs)
+        return self
+
+    def define_bad_epochs(self, epochs, **kwargs):
+        """All bad-epoch criteria (see ``epochs_rejection.define_bad_epochs``)."""
+        from apice import epochs_rejection as er
+        self._step(epochs, lambda e: er.define_bad_epochs(e, self, **kwargs),
+                   step="define_bad_epochs", cfg=kwargs)
+        return self
+
+    def _criterion(self, epochs, name, func, kwargs):
+        out = {}
+        self._step(epochs, lambda e: out.setdefault("r", func(e)), step=name, cfg=kwargs)
+        return out["r"]
+
+    def define_bad_epochs_artifacts(self, epochs, **kwargs):
+        """Bad epochs by amount of bad data (see ``epochs_rejection.define_bad_epochs_artifacts``)."""
+        from apice import epochs_rejection as er
+        return self._criterion(epochs, "define_bad_epochs_artifacts",
+                               lambda e: er.define_bad_epochs_artifacts(e, self, **kwargs), kwargs)
+
+    def define_bad_epochs_dist(self, epochs, **kwargs):
+        """Bad epochs by distance to the average (see ``epochs_rejection.define_bad_epochs_dist``)."""
+        from apice import epochs_rejection as er
+        return self._criterion(epochs, "define_bad_epochs_dist",
+                               lambda e: er.define_bad_epochs_dist(e, self, **kwargs), kwargs)
+
+    def define_bad_epochs_gfp(self, epochs, **kwargs):
+        """Bad epochs by GFP (see ``epochs_rejection.define_bad_epochs_gfp``)."""
+        from apice import epochs_rejection as er
+        return self._criterion(epochs, "define_bad_epochs_gfp",
+                               lambda e: er.define_bad_epochs_gfp(e, self, **kwargs), kwargs)
+
+    def define_bad_epochs_manual(self, epochs, bad_epochs, rejection_reason='manual', keeppre=True):
+        """Bad epochs from a boolean vector (see ``epochs_rejection.define_bad_epochs_manual``)."""
+        from apice import epochs_rejection as er
+        kw = dict(rejection_reason=rejection_reason, keeppre=keeppre)
+        return self._criterion(epochs, "define_bad_epochs_manual",
+                               lambda e: er.define_bad_epochs_manual(self, bad_epochs, **kw), kw)
+
+    def remove_bad_epochs(self, epochs, reasons=None):
+        """Drop the bad epochs from ``epochs`` (all, or those with one of
+        ``reasons``), applying the user's decisions (``BEgood`` / ``BEmanual``)."""
+        from apice import epochs_rejection as er
+
+        def drop(e):
+            if reasons is None:
+                to_drop = self.bad_epochs()
+            else:
+                to_drop = er.epochs_to_remove(self, reasons) & ~self.BEgood
+            e.drop(np.asarray(to_drop, bool), reason='bad epoch')
+            self.align_to(e, verbose=False)
+        self._step(epochs, drop, step="remove_bad_epochs", cfg=dict(reasons=reasons))
+        return self
+
+    def plot_percentage_of_bad_data_across_sensors(self, epochs):
+        """Topographic percentage of bad data per channel across epochs."""
+        from apice import epochs_rejection as er
+        return er.plot_percentage_of_bad_data_across_sensors(epochs, self)
+
+    def plot_rejection_summary(self):
+        """Epoch rejection with per-epoch rejection reasons."""
+        from apice import epochs_rejection as er
+        return er.plot_rejection_summary(self)
 
     def update_bc(self, bc):
         """Merge a new epoch-wise bad-channel mask into ``BC``."""
@@ -1401,7 +1620,12 @@ class ArtifactsEpochs(Artifacts):
             bt_ep, _ = reject_short_good_segments(bt_ep, samples_limit)
             
             bt[ep,0,:] = bt_ep
-        
+
+        # manual bad channels and "good" overrides (provenance layers)
+        if hasattr(self, 'BCgood'):
+            bc = np.asarray(bc, bool).reshape(self.n_epochs, self.n_channels, 1)
+            bc = (bc & ~self.BCgood[None, :, None]) | np.asarray(self.BCmanual, bool).reshape(1, -1, 1)
+
         # Update rejected data
         self.set_bc(bc)
         self.set_bt(bt)
