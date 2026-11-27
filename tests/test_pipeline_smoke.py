@@ -6,6 +6,7 @@ checked through its outputs, not through the absence of an exception.
 
 import mne
 import numpy as np
+import pandas as pd
 import pytest
 
 from apice.pipeline import run_preprocessing, run_segmentation
@@ -47,6 +48,8 @@ def test_run_preprocessing_smoke(tmp_path):
     t7 = pre.ch_names.index("T7")
     assert bct[t7].mean() > 0.5 or cct[t7].mean() > 0.5
     assert bct.mean() < 0.5, "most of the data should survive"
+    grp = pd.read_csv(out_dir / "group" / "group-preproc.csv")
+    assert list(grp["recording"]) == ["sub-01_raw"] and (out_dir / "group" / "group-preproc.html").exists()
 
     # segmentation of the preprocessed file (plain MNE + sidecar)
     seg_dir = tmp_path / "seg"
@@ -59,3 +62,6 @@ def test_run_preprocessing_smoke(tmp_path):
     ep, eart = read_epochs_apice(epo, verbose=False)
     assert len(ep) == 18 and "apice_bad" in ep.metadata.columns
     assert np.asarray(eart.BCT).shape == (18, len(raw.ch_names), len(ep.times))
+    grp = pd.read_csv(seg_dir / "group" / "group-epochs.csv")
+    assert list(grp["recording"]) == ["sub-01_raw"] and grp.loc[0, "n_epochs"] == 18
+    assert (seg_dir / "group" / "group-epochs.html").exists()

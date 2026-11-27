@@ -79,6 +79,7 @@ def run_preprocessing(input_dir,
                       cfg_spline_channels=None,
                       n_jobs=-1,
                       thresholds_after_correction='reuse',
+                      group_summary=True,
                       ):
     """Run the default APICE preprocessing workflow over multiple files.
 
@@ -172,6 +173,11 @@ def run_preprocessing(input_dir,
     thresholds_after_correction : {'reuse', 'recompute'}, default='reuse'
         Relative thresholds of the artifact detection after correction (see
         ``preprocess_apice_default``).
+    group_summary : bool | dict, default=True
+        If True, write a group summary of all the recordings in ``output_dir``
+        (``group/group-preproc.csv`` and ``.html``, see
+        ``apice.group.group_summary_preprocessing``) at the end. A dict is
+        passed to that function (e.g. ``{'max_bad_times': 30}``).
 
     Returns
     -------
@@ -341,7 +347,9 @@ def run_preprocessing(input_dir,
                     pass
             _report_file_error(file, e, stdout_before)
             continue
-            
+
+    _write_group_summary("preprocessing", output_dir, group_summary)
+
 
 def run_segmentation(input_dir, 
                      output_dir, 
@@ -368,6 +376,7 @@ def run_segmentation(input_dir,
                      cfg_spline_channels=None,  
                      cfg_bad_epochs=None,              
                      n_jobs=-1,
+                     group_summary=True,
                      ):
     """Run the default APICE segmentation workflow over multiple files.
 
@@ -427,6 +436,11 @@ def run_segmentation(input_dir,
         Configuration source for bad-epoch detection.
     n_jobs : int, default=-1
         Number of parallel jobs for compute-intensive steps.
+    group_summary : bool | dict, default=True
+        If True, write a group summary of all the recordings in ``output_dir``
+        (``group/group-epochs.csv`` and ``.html``, see
+        ``apice.group.group_summary_epochs``) at the end. A dict is passed to
+        that function (e.g. ``{'min_good_epochs': 20}``).
 
     Returns
     -------
@@ -503,6 +517,21 @@ def run_segmentation(input_dir,
             print(f"Error processing file {file}: {e}")
             _report_file_error(file, e, stdout_before)
             continue
+
+    _write_group_summary("epochs", output_dir, group_summary)
+
+
+def _write_group_summary(kind, output_dir, group_summary):
+    """Group summary of ``output_dir`` at the end of a multi-file run."""
+    if not group_summary:
+        return
+    from apice import group
+    kwargs = group_summary if isinstance(group_summary, dict) else {}
+    func = group.group_summary_preprocessing if kind == "preprocessing" else group.group_summary_epochs
+    try:
+        func(output_dir, **kwargs)
+    except Exception as e:  # never lose a run because of the summary
+        print(f"Could not write the group summary: {e}")
 
 
 # %% Sub Functions

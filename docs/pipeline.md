@@ -702,3 +702,19 @@ Preprocessing: `%_corrected_data`, `%_bad_data`, `%_bad_channels`, `%_bad_times`
 Epochs: `n_events` (events epoched), `n_dropped_mne` (dropped by MNE, e.g. outside the data),
 `n_removed_bad` (bad epochs already removed), `n_epochs`, `n_bad_epochs`, `n_good_epochs`, the epoch length
 and the percentages, including `%_bad_epochs`.
+
+**Group summary** (`apice/group.py`): at the end of `run_preprocessing` and `run_segmentation`, one row per
+recording of the whole output folder (also recordings processed in earlier runs), written to
+`group/group-preproc.csv` / `group/group-epochs.csv` and a standalone HTML page next to each (flagged
+recordings, a figure, statistics across recordings, the full table with flagged rows highlighted).
+
+| | Columns | Flagged when (defaults) |
+|---|---|---|
+| Preprocessing (`group_summary_preprocessing`, from the raw sidecars) | duration, channels, `%_bad_data`, `%_bad_times`, `%_corrected_data`, bad channels (number, %, names), channels interpolated, processing time | bad times > `max_bad_times` (40 %), bad channels > `max_bad_channels` (20 %) |
+| Epochs (`group_summary_epochs`, from the epochs sidecars and `-epo.fif` headers) | events, epochs, bad / good epochs, `%_bad_epochs`, `good: <condition>` per condition, rejection reasons | fewer than `min_good_epochs` (10) good epochs in a condition; `%_bad_epochs` > `max_bad_epochs` (off) |
+
+`None` disables a criterion. `group_summary=False` turns the group summary off, and a dict sets the criteria,
+e.g. `run_segmentation(..., group_summary={'min_good_epochs': 20})`. The functions can also be called on
+their own: `apice.group.group_summary_epochs(output_dir, min_good_epochs=20)` returns the DataFrame. When
+only the good epochs were saved (`save_only_good_epochs=True`), the epoch counts come from the recording's
+`summary/<name>-summary-epo.csv`; a condition missing from a recording counts as 0 good epochs.

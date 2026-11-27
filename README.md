@@ -138,6 +138,8 @@ apice-py/
 │   ├── ica.py                      # ICA helpers (component correlation & cleaning)
 │   ├── electrode_positions.py      # Electrode position helpers
 │   ├── pipeline_utils.py           # Summary classes and pipeline logging
+│   ├── report.py                   # APICE summary sections of the HTML reports
+│   ├── group.py                    # Group summary across recordings (CSV + HTML)
 │   ├── erp_statistics.py           # ERP statistics (compute_sme)
 │   ├── standard_conf.py            # Programmatic configuration builder functions
 │   ├── _create_default_configuration.py  # Regenerates default JSON configs
@@ -181,6 +183,11 @@ This script calls `run_segmentation(...)` from `apice.pipeline` and can save epo
 Each preprocessed recording is saved as a `.fif` (bad channels in `info['bads']`, bad times as `BAD_apice`
 annotations, so plain MNE code uses them) plus a sidecar `<name>-apice.npz` with all artifact masks, provenance
 and the processing history; read both with `apice.read_raw_apice` / `apice.read_epochs_apice`.
+
+At the end of a run, both scripts write a group summary of the output folder (`group/group-preproc.html`,
+`group/group-epochs.html` and CSVs): one row per recording with % bad data, bad channels and good epochs per
+condition, flagging recordings with too much bad data or too few good epochs
+([pipeline docs §10](docs/pipeline.md#10-reports-and-summaries)).
 
 ### 3. Use APICE from your own Python code
 
