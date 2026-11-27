@@ -32,8 +32,8 @@
 **Part B — Technical Reference**
 
 3. [Data Structures](#3-data-structures)
-   - [RawAPICE](#rawapice)
-   - [EpochsAPICE](#epochsapice)
+   - [Plain MNE objects + Artifacts](#plain-mne-objects--artifacts)
+   - [RawAPICE / EpochsAPICE (former classes)](#rawapice--epochsapice-former-classes)
 4. [Artifact Structure Classes](#4-artifact-structure-classes)
 5. [Detection Algorithm Classes](#5-detection-algorithm-classes)
 6. [Configuration and Execution](#6-configuration-and-execution)
@@ -281,7 +281,7 @@ Options added in APICE-Py that are **not** the default (e.g. `splice_method='ada
 
 ### 2. Segmentation Pipeline
 
-The segmentation pipeline converts a preprocessed `RawAPICE` object into epochs, identifies bad epochs, and computes evoked responses. Entry points are `run_segmentation` (batch) and `segment_apice_default` / `compute_epochs_and_evoked` (single file).
+The segmentation pipeline converts preprocessed data (a Raw and its `ArtifactsRaw`, read with `read_raw_apice`) into epochs, identifies bad epochs, and computes evoked responses. Entry points are `run_segmentation` (batch) and `segment_default_pipeline` / `compute_epochs_and_evoked` (single file). Epochs are cut with `reject_by_annotation=False`, so epochs overlapping bad times are kept and marked; they are rejected by the bad-epoch criteria (2.4), which records the reason.
 
 ---
 
@@ -338,69 +338,106 @@ Evoked responses are computed from epochs not flagged as bad (BE = False). The `
 
 ### 3. Data Structures
 
-#### RawAPICE
+APICE keeps its artifact masks **next to** plain MNE objects (`mne.io.Raw`,
+`mne.Epochs`), in an `ArtifactsRaw` / `ArtifactsEpochs` object (section 4),
+and copies the essential marks into the MNE object so that MNE functions and
+other toolboxes see them. Design and decisions: `docs/architecture_notes.md`,
+section 3.
 
-`RawAPICE` (in `apice/data_structures.py`) extends `mne.io.RawArray` and adds APICE artifact structures and convenience methods. Created by wrapping any `mne.io.BaseRaw`:
+#### Plain MNE objects + Artifacts
 
 ```python
-from apice import RawAPICE
-raw_apice = RawAPICE(raw, thresh_bad_channels=0.3, thresh_bad_times=0.3)
+import mne
+from apice.artifacts_structure import ArtifactsRaw
+from apice.steps import read_raw_apice, save_raw_apice, save_epochs_apice
+
+raw = mne.io.read_raw_fif("sub-01_raw.fif", preload=True)
+art = ArtifactsRaw.from_raw(raw)             # or: raw, art = read_raw_apice(fname)
+art.detect_bad_channels(raw)
+art.detect_glitches(raw)
+art.correct_target_pca(raw)
+art.detect_artifacts(raw)
+art.correct_spline_segments(raw)
+art.correct_spline_channels(raw)
+save_raw_apice(raw, art, "sub-01-preproc-raw.fif")
+
+epochs, eart = art.segment(raw, events, event_id, tmin=-0.2, tmax=0.8, baseline=None)
+eart.correct_spline_channels(epochs)
+eart.define_bad_epochs(epochs)
+eart.remove_bad_epochs(epochs)
+save_epochs_apice(epochs, eart, "sub-01-epo.fif")
 ```
 
-**Key attributes:**
+Each method realigns the masks to the MNE object (if it was changed with MNE:
+channels picked / dropped / reordered / added, crop, resample, epochs
+selected or dropped; an `AlignmentError` is raised when that is not
+possible), reads back the user's changes to APICE's marks, runs, re-derives
+BC / BT and exports the marks; it changes the MNE object in place (`segment`
+returns new epochs and their artifacts). The same steps exist as functions in
+`apice.steps` (`step(inst, artifacts, ...)`).
 
-| Attribute | Type | Description |
-|-----------|------|-------------|
-| `artifacts` | `ArtifactsRaw` | BCT, BC, BT, CCT matrices and configuration |
-| `_data` | `ndarray (n_channels, n_samples)` | EEG data; also accessible via `.get_data()` |
-| `info` | `mne.Info` | Channel info, sampling frequency, montage |
+**What the MNE object carries:**
 
-**Key methods:**
+| Mark | Continuous data | Epochs |
+|------|-----------------|--------|
+| Bad channels (BC) | `info['bads']` | `info['bads']` (channels bad in every epoch, and manual bad channels) |
+| Bad times (BT) | `BAD_apice` annotations, `extras={'apice': True}` (MNE skips them when epoching with `reject_by_annotation=True`, filtering and fitting ICA) | — |
+| Bad epochs (BE) and reasons | — | `metadata` columns `apice_bad`, `apice_reasons` |
+| BCT, CCT, per-epoch BC, BT of epochs, provenance layers, history | sidecar file | sidecar file |
 
-| Method | Description |
-|--------|-------------|
-| `get_data_size()` | Returns `(n_channels, n_samples, n_epochs=1)` |
-| `detect_bad_channels(cfg)` | Run bad-channel detection |
-| `detect_glitches(cfg)` | Run glitch detection |
-| `detect_artifacts(cfg)` | Run full artifact detection |
-| `correct_target_pca(cfg)` | Apply Target PCA correction |
-| `correct_spline_segments(cfg)` | Apply segment-wise spline interpolation |
-| `correct_spline_channels(cfg)` | Apply channel-wise spline interpolation |
-| `define_bcbt()` | Recompute BC/BT from BCT |
-| `deal_with_reference_channels(chs)` | Exclude reference channels from rejection |
-| `plot_artifact_structure(...)` | Heatmap visualisation of BCT/BC/BT |
-| `plot_percentage_of_bad_data_across_sensors()` | Topomap of bad-data percentages |
-| `segment_continuous_data(events, event_id)` | Create `EpochsAPICE` and transfer artifact masks |
-| `export(path, overwrite)` | Save to FIF with artifact annotations embedded |
-| `annotations_to_rejection_matrix()` | Reload artifact matrices from FIF annotations |
+**Sidecar file** `<name>-apice.npz` next to `<name>.fif` (e.g.
+`sub-01-preproc-raw-apice.npz`, `sub-01-epo-apice.npz`): all masks, the
+provenance layers, rejection reasons, parameters and the processing history
+(step, configuration, APICE version, time). `read_raw_apice` /
+`read_epochs_apice` read it with the `.fif`; without it the artifacts are
+rebuilt from `info['bads']`, the `BAD_apice` annotations and the epochs
+metadata, with a warning that the channel-level masks are lost. Files written
+by the former `RawAPICE.export` / `EpochsAPICE.export` (`badtime` /
+`artifact` / `corrected` annotations, `-artifacts.csv`) are converted without
+loss.
 
----
+**User changes between steps** (checked against what APICE exported last):
 
-#### EpochsAPICE
+| Change in the MNE object | Effect |
+|---|---|
+| `BAD_apice` annotation deleted or shortened | those samples are good (`BTgood`) |
+| channel removed from `info['bads']` | good (`BCgood`), or no longer a manual bad channel |
+| channel added to `info['bads']` | manual bad channel (`BCmanual`) |
+| `apice_bad` switched in the epochs metadata | epoch good (`BEgood`) or bad with reason `manual` (`BEmanual`) |
+| other annotations | ignored, unless incorporated: `art.incorporate_annotations(raw, pattern, source='manual', remove=False)` adds the annotations matching `pattern` to BCT (whole-channel ones on all channels), optionally removing them |
 
-`EpochsAPICE` extends `mne.EpochsArray`. Produced by `raw.segment_continuous_data(...)` or loaded from disk via `load_epochapice`.
+The user's decisions survive the re-derivation of BC / BT and re-running the
+bad-epoch criteria.
 
-**Key attributes:**
+**Methods of `ArtifactsRaw`** (taking the Raw): `from_raw`,
+`detect_bad_channels`, `detect_glitches`, `detect_artifacts`,
+`correct_target_pca`, `correct_spline_segments`, `correct_spline_channels`,
+`deal_with_reference_channels`, `segment`, `incorporate_annotations`,
+`align_to`, `export_to`, `sync_from`, `save`,
+`plot_percentage_of_bad_data_across_sensors`; and, on the masks only,
+`define_bcbt`, `plot_artifact_structure`, `plot_bad_channels_bar`,
+`plot_bad_times_line`, `print_summary`.
 
-| Attribute | Type | Description |
-|-----------|------|-------------|
-| `artifacts` | `ArtifactsEpochs` | BCT, BC, BT, BE, CCT matrices and `rejection_reasons` |
-| `_data` | `ndarray (n_epochs, n_channels, n_samples)` | Epoched EEG data |
+**Methods of `ArtifactsEpochs`** (taking the Epochs): `from_epochs`,
+`detect_*`, `correct_*`, `deal_with_reference_channels`, `normalize`,
+`define_bad_epochs`, `define_bad_epochs_artifacts` / `_dist` / `_gfp` /
+`_manual`, `remove_bad_epochs`, `bad_epochs`, `align_to`, `export_to`,
+`sync_from`, `save`, `plot_percentage_of_bad_data_across_sensors`,
+`plot_rejection_summary`; and the mask-only methods as above.
 
-**Key methods:**
+The pipeline (`run_preprocessing`, `preprocess_apice_default`,
+`run_segmentation`, `segment_default_pipeline`, `compute_epochs_and_evoked`)
+uses these objects and returns them as pairs: `raw, artifacts, summary,
+report` and `epochs, artifacts, evokeds, summary, report`.
 
-| Method | Description |
-|--------|-------------|
-| `get_data_size()` | Returns `(n_channels, n_samples, n_epochs)` |
-| `define_bcbt()` | Recompute per-epoch BC/BT from BCT |
-| `define_bad_epochs(bad_data, bad_time, bad_channel, lim_dist, lim_gfp)` | Flag bad epochs |
-| `correct_spline_channels(cfg)` | Per-epoch channel interpolation |
-| `remove_bad_epochs()` | Drop epochs flagged in BE |
-| `rejection_matrix_to_data_frame()` | Export artifact masks as a long-form DataFrame |
-| `dataframe_to_rejection_matrix()` | Import artifact masks from a DataFrame |
-| `plot_artifact_structure(...)` | Heatmap visualisation |
-| `plot_rejection_summary()` | Summary figure of rejection reasons |
-| `export(path, overwrite)` | Save epochs FIF; artifact CSV saved alongside |
+#### RawAPICE / EpochsAPICE (former classes)
+
+`RawAPICE` and `EpochsAPICE` (in `apice/data_structures.py`) subclass
+`mne.io.RawArray` / `mne.EpochsArray` and hold the artifacts as an attribute.
+They are kept for existing scripts while the revision is completed and will be
+removed; the pipeline accepts them as input and converts them. Their
+bad-epoch criteria and plots call the same functions as `ArtifactsEpochs`
+(`apice/epochs_rejection.py`), so results are identical.
 
 ---
 
@@ -410,8 +447,8 @@ The `Artifacts` base class (in `apice/artifacts_structure.py`) initialises and h
 
 | Class | Attached to | Extra attributes |
 |-------|-------------|-----------------|
-| `ArtifactsRaw` | `RawAPICE` | BCT `(n_ch, n_s)`, BC `(n_ch, 1)`, BT `(1, n_s)`, CCT `(n_ch, n_s)` |
-| `ArtifactsEpochs` | `EpochsAPICE` | All of the above + BE `(n_ep, 1, 1)`, `rejection_reasons` (list of sets per epoch) |
+| `ArtifactsRaw` | a plain `mne.io.Raw` (or `RawAPICE.artifacts`) | BCT `(n_ch, n_s)`, BC `(n_ch, 1)`, BT `(1, n_s)`, CCT `(n_ch, n_s)`; layers `BCmanual`, `BCgood`, `BTgood`, `incorporated`; `history` |
+| `ArtifactsEpochs` | plain `mne.Epochs` (or `EpochsAPICE.artifacts`) | BCT, BC, BT, CCT per epoch + BE `(n_ep,)`, `rejection_reasons` (list of sets per epoch); layers `BCmanual`, `BCgood`, `BEmanual`, `BEgood`; `selection`; `history` |
 
 Common methods: `update_bc`, `update_bt`, `set_bc`, `set_bt`, `reset_bc`, `reset_bt`, `include_short_bad_segments`, `reject_short_good_segments`, `mask_bad_segments`, `define_bcbt`, `print_summary`.
 
@@ -568,7 +605,7 @@ All correction classes are in `apice/artifacts_correction.py` and inherit from `
 | `SegmentSphericalSplineInterpolation` | BCT segments where a minority of channels are bad | `p` (max bad-channel proportion, default 0.5), `min_intertime` (min bad-segment duration), `parallelize_mode` (`'auto'`, `'channels'`, `'segments'`) |
 | `ChannelsSphericalSplineInterpolation` | Globally bad channels (BC) for the whole recording or per epoch | `p` (max bad-channel proportion, default 0.3), `p_neighbors` (max bad-neighbour proportion, default 1) |
 
-Correction classes are invoked through `RawAPICE.correct_target_pca(cfg)`, `correct_spline_segments(cfg)`, `correct_spline_channels(cfg)`, and `EpochsAPICE.correct_spline_channels(cfg)`, which load parameters from JSON configuration files.
+Correction classes are invoked through `ArtifactsRaw.correct_target_pca(raw, cfg)`, `correct_spline_segments(raw, cfg)`, `correct_spline_channels(raw, cfg)` and `ArtifactsEpochs.correct_spline_channels(epochs, cfg)` (or the former `RawAPICE` / `EpochsAPICE` methods), which load parameters from JSON configuration files.
 
 ---
 
@@ -580,8 +617,12 @@ All IO utilities are in `apice/io.py`.
 
 | Function | Purpose |
 |----------|---------|
-| `load_rawapice(fname, ...)` | Load a preprocessed `.fif` and reconstruct `RawAPICE` with artifact matrices from embedded annotations |
-| `load_epochapice(fname, ...)` | Load an epochs `.fif` and reconstruct `EpochsAPICE` with artifact matrices from the associated `.csv` file |
+| `apice.steps.read_raw_apice(fname)` | Read a `.fif` and its sidecar; returns `(raw, ArtifactsRaw)` (former formats converted) |
+| `apice.steps.save_raw_apice(raw, art, fname)` | Export the marks to the Raw, save the `.fif` and the sidecar |
+| `apice.steps.read_epochs_apice(fname)` | Read an epochs `.fif` and its sidecar; returns `(epochs, ArtifactsEpochs)` (former `-artifacts.csv` converted) |
+| `apice.steps.save_epochs_apice(epochs, eart, fname)` | Export the marks to the epochs, save the `.fif` and the sidecar |
+| `load_rawapice(fname, ...)` | Former format: load a `.fif` written by `RawAPICE.export` as `RawAPICE` |
+| `load_epochapice(fname, ...)` | Former format: load epochs written by `EpochsAPICE.export` (`.csv` alongside) as `EpochsAPICE` |
 
 **Discovering files to process:**
 

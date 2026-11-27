@@ -326,11 +326,41 @@ Implemented:
   sidecar round trip; no sidecar; legacy `EpochsAPICE` files; normalize and
   plots.
 
-Not yet done (later steps): incorporating annotations into epochs; the
-pipeline (`run_preprocessing` / `run_segmentation` still use `RawAPICE` /
-`EpochsAPICE`); thresholds; removal of `RawAPICE` / `EpochsAPICE` (then
-remove the xfail of `test_raw_roundtrip_bc_not_implied_by_bct`); the
-`.fif`-only storage.
+### 3.7 Pipeline on plain MNE objects (2026-11-27)
+
+`preprocess_apice_default`, `segment_default_pipeline`,
+`compute_epochs_and_evoked`, `run_preprocessing` and `run_segmentation` use
+plain MNE objects and the Artifacts methods:
+
+- they return the data and its artifacts as pairs: `raw, artifacts, summary,
+  report`; `epochs, artifacts, evokeds, summary, report`;
+  `compute_epochs_and_evoked` returns `epochs, artifacts, evokeds, summary`;
+- `preprocess_apice_default` works on a copy of the Raw (as `RawAPICE` did);
+  a `RawAPICE` / `EpochsAPICE` input is converted;
+- outputs: `.fif` with `info['bads']` and `BAD_apice` annotations (epochs:
+  `apice_bad` / `apice_reasons` metadata) plus the sidecar; `run_segmentation`
+  reads them with `read_raw_apice` (former outputs converted);
+- the summaries take the artifacts as an argument (`add_to_summary(...,
+  artifacts=)`); the splicing statistics are saved in the sidecar;
+- a step re-derives BC / BT before running only when something changed
+  (new artifacts, realignment, user changes, incorporated annotations), as
+  `RawAPICE` did (which never re-derived before a step).
+
+Check: the old (`RawAPICE` / `EpochsAPICE`, commit 25e1187) and the new
+pipeline, run on the same synthetic recording (60 s, 32 channels, flat
+channel, glitches, motion, blinks, 33 events), give identical data, BCT, BC,
+BT, CCT, epoch masks, bad epochs, selection, rejection reasons, evoked
+responses and summary tables. The smoke test now also runs `run_segmentation`
+on the preprocessed output.
+
+Not changed: reports also show the `BAD_apice` annotations, and the PSD of the
+report excludes the bad times (`compute_psd` skips `BAD_*` annotations; with
+`RawAPICE` the bad times were included).
+
+Not yet done (later steps): incorporating annotations into epochs; thresholds
+(section 4); removal of `RawAPICE` / `EpochsAPICE` (then remove the xfail of
+`test_raw_roundtrip_bc_not_implied_by_bct`); the `.fif`-only storage; marking
+bad epochs from the epochs plot.
 
 ## 4. Thresholds as stored objects
 

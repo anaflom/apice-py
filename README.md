@@ -58,7 +58,7 @@ Key changes from v0.1.0:
 - **Parallelised spline interpolation** — three modes: `'channels'`, `'segments'`, `'auto'`.
 - **ICA sub-pipeline** — pre-ICA detection on a working copy, 1 Hz-filtered fit, automatic component labelling via [mne-icalabel](https://mne.tools/mne-icalabel). → [pipeline docs §1.3](docs/pipeline.md#13-ica-optional)
 - **Ready-to-run scripts** — `script_pipeline_preprocessing.py` and `script_pipeline_segmentation.py` with BIDS support.
-- **ERP statistics** — `compute_sme` computes the Standard Measurement Error (SME) on `EpochsAPICE` objects.
+- **ERP statistics** — `compute_sme` computes the Standard Measurement Error (SME) on epochs (plain `mne.Epochs` or `EpochsAPICE`).
 
 ---
 
@@ -124,7 +124,7 @@ apice-py/
 ├── apice/                          # Package source code
 │   ├── __init__.py
 │   ├── pipeline.py                 # High-level preprocessing pipeline entry points
-│   ├── data_structures.py          # RawAPICE and EpochsAPICE custom containers
+│   ├── data_structures.py          # RawAPICE and EpochsAPICE (former containers)
 │   ├── artifacts_detection.py      # Artifact detection methods
 │   ├── artifacts_correction.py     # Artifact correction methods
 │   ├── artifacts_rejection.py      # Artifact rejection methods
@@ -210,7 +210,7 @@ cfg = cfg_detect_artifacts_motion(rejection_level=3, max_loops=5)
 ```python
 from apice import compute_sme
 
-# Compute the Standard Measurement Error on an EpochsAPICE object
+# Compute the Standard Measurement Error on epochs (e.g. from apice.steps.read_epochs_apice)
 sme = compute_sme(epochs, ...)
 ```
 

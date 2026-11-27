@@ -64,15 +64,19 @@ def prepare(raw, artifacts=None, incorporate=None, verbose=True, **params):
             artifacts = _sync_ep.from_mne(raw, verbose=verbose, **params)
         else:
             artifacts = _sync.from_mne(raw, verbose=verbose, **params)
+        changed = True   # derive BC / BT once, as RawAPICE / EpochsAPICE at creation
     else:
-        artifacts.align_to(raw, verbose=verbose)
-        artifacts.sync_from(raw, verbose=verbose)
+        changed = bool(artifacts.align_to(raw, verbose=verbose))
+        changed = bool(artifacts.sync_from(raw, verbose=verbose)) or changed
     if isinstance(incorporate, dict):
         incorporate = [incorporate]
     if incorporate and is_epochs:
         raise NotImplementedError("incorporating annotations is only available for continuous data")
     for kw in incorporate or []:
-        artifacts.incorporate_annotations(raw, verbose=verbose, **kw)
+        changed = bool(artifacts.incorporate_annotations(raw, verbose=verbose, **kw)) or changed
+    # BC / BT are re-derived before the next detection / correction only if
+    # something changed (otherwise the step sees exactly what the previous one left)
+    artifacts._rederive = getattr(artifacts, "_rederive", False) or changed
     return artifacts
 
 
@@ -112,7 +116,9 @@ def _record(artifacts, step, cfg):
 def _with_artifacts(raw, artifacts, func):
     """Run ``func(raw)`` with ``artifacts`` attached as ``raw.artifacts`` (as the
     detectors and corrections expect), then re-derive BC / BT and export."""
-    artifacts.define_bcbt()  # apply the user's changes before the step
+    if getattr(artifacts, "_rederive", False):
+        artifacts.define_bcbt()  # apply the user's changes / realignment before the step
+    artifacts._rederive = False
     raw.artifacts = artifacts
     try:
         func(raw)

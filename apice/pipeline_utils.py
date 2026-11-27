@@ -146,7 +146,7 @@ class SummaryPreprocessing(Summary):
             file_id = file_name
         self.file_id = file_id
 
-    def add_to_summary(self, step, raw, overwrite=False):
+    def add_to_summary(self, step, raw, overwrite=False, artifacts=None):
         """Append one preprocessing summary row.
 
         Parameters
@@ -157,6 +157,9 @@ class SummaryPreprocessing(Summary):
             Raw object whose artifact metrics will be summarized.
         overwrite : bool, default=False
             If True, replace an existing row for the same file and step.
+        artifacts : ArtifactsRaw | None, default=None
+            Artifacts of ``raw`` (plain MNE object); None: ``raw.artifacts``
+            (RawAPICE), or NaN metrics when there are none.
 
         Returns
         -------
@@ -174,11 +177,12 @@ class SummaryPreprocessing(Summary):
             self.remove_file_step_from_summary(self.file_id, step)
         
         length = raw.times.max()
-        if hasattr(raw, 'artifacts'):
-            corrected_data = np.round(np.sum(raw.artifacts.CCT) / np.size(raw.artifacts.CCT) * 100, 2)
-            bad_data = np.round(np.sum(raw.artifacts.BCT) / np.size(raw.artifacts.BCT) * 100, 2)
-            bad_channels = np.round(np.sum(raw.artifacts.BC) / np.size(raw.artifacts.BC) * 100, 2)
-            bad_times = np.round(np.sum(raw.artifacts.BT) / np.size(raw.artifacts.BT) * 100, 2)
+        art = artifacts if artifacts is not None else getattr(raw, 'artifacts', None)
+        if art is not None:
+            corrected_data = np.round(np.sum(art.CCT) / np.size(art.CCT) * 100, 2)
+            bad_data = np.round(np.sum(art.BCT) / np.size(art.BCT) * 100, 2)
+            bad_channels = np.round(np.sum(art.BC) / np.size(art.BC) * 100, 2)
+            bad_times = np.round(np.sum(art.BT) / np.size(art.BT) * 100, 2)
         else:
             corrected_data = np.nan
             bad_data = np.nan
@@ -187,7 +191,7 @@ class SummaryPreprocessing(Summary):
 
         # 'adaptive' splicing decisions so far (cumulative, counted per
         # channel and corrected/bad run); NaN if that method was not used
-        splice = getattr(getattr(raw, 'artifacts', None), 'splice_stats', None) or {}
+        splice = getattr(art, 'splice_stats', None) or {}
         row = {
             "file_id": self.file_id, "step": step, "length": length,
             "%_corrected_data": corrected_data, "%_bad_data": bad_data,
@@ -255,7 +259,7 @@ class SummaryEpochs(Summary):
             file_id = file_name
         self.file_id = file_id
 
-    def add_to_summary(self, step, epochs, overwrite=False):
+    def add_to_summary(self, step, epochs, overwrite=False, artifacts=None):
         """Append one epochs summary row.
 
         Parameters
@@ -266,6 +270,8 @@ class SummaryEpochs(Summary):
             Epochs object whose artifact metrics will be summarized.
         overwrite : bool, default=False
             If True, replace an existing row for the same file and step.
+        artifacts : ArtifactsEpochs | None, default=None
+            Artifacts of ``epochs`` (plain MNE object); None: ``epochs.artifacts``.
 
         Returns
         -------
@@ -286,13 +292,15 @@ class SummaryEpochs(Summary):
         drop_log = np.asarray(epochs.drop_log, dtype=list)
         no_of_epochs = np.shape(drop_log)[0]
         no_of_remaining_epochs = np.shape(epochs._data)[0]
-        if hasattr(epochs, 'artifacts'):
-            corrected_data = np.round(np.sum(epochs.artifacts.CCT) / np.size(epochs.artifacts.CCT) * 100, 2)
-            bad_data = np.round(np.sum(epochs.artifacts.BCT) / np.size(epochs.artifacts.BCT) * 100, 2)
-            bad_channels = np.round(np.sum(epochs.artifacts.BC) / np.size(epochs.artifacts.BC) * 100, 2)
-            bad_times = np.round(np.sum(epochs.artifacts.BT) / np.size(epochs.artifacts.BT) * 100, 2)
-            bad_epochs = np.round(np.sum(epochs.artifacts.BE) / np.size(epochs.artifacts.BE) * 100, 2)
-            no_of_rejected_epochs = np.sum(epochs.artifacts.BE)
+        art = artifacts if artifacts is not None else getattr(epochs, 'artifacts', None)
+        if art is not None:
+            be = art.bad_epochs() if hasattr(art, 'bad_epochs') else np.asarray(art.BE, bool)
+            corrected_data = np.round(np.sum(art.CCT) / np.size(art.CCT) * 100, 2)
+            bad_data = np.round(np.sum(art.BCT) / np.size(art.BCT) * 100, 2)
+            bad_channels = np.round(np.sum(art.BC) / np.size(art.BC) * 100, 2)
+            bad_times = np.round(np.sum(art.BT) / np.size(art.BT) * 100, 2)
+            bad_epochs = np.round(np.sum(be) / np.size(be) * 100, 2)
+            no_of_rejected_epochs = np.sum(be)
         else:
             corrected_data = np.nan
             bad_data = np.nan

@@ -25,8 +25,9 @@ from datetime import datetime, timezone
 import mne
 
 from apice.pipeline_utils import (SummaryPreprocessing, SummaryEpochs, StdOutLogger)
-from apice.data_structures import RawAPICE
-from apice.io import load_rawapice
+from apice.data_structures import RawAPICE, EpochsAPICE
+from apice.artifacts_structure import ArtifactsRaw
+from apice.steps import read_raw_apice, save_raw_apice, save_epochs_apice
 from apice.utils import (get_onset_and_duration, get_cfg)
 from apice.filter import (Filter, ZapLine)
 from apice.ica import clean_ica
@@ -450,8 +451,8 @@ def run_segmentation(input_dir,
 
         try:
         
-            # Load raw data
-            raw = load_rawapice(file)
+            # Load raw data and its artifacts (sidecar; older outputs converted)
+            raw, artifacts = read_raw_apice(file)
 
             # Run segmentation pipeline
             was_interactive = plt.isinteractive()
@@ -485,6 +486,7 @@ def run_segmentation(input_dir,
                             cfg_spline_channels=cfg_spline_channels,  
                             cfg_bad_epochs=cfg_bad_epochs,              
                             n_jobs=n_jobs,
+                            artifacts=artifacts,
                             )
             finally:
                 plt.close('all')
@@ -876,8 +878,12 @@ def preprocess_apice_default(raw,
 
     Returns
     -------
-    raw : RawAPICE
-        Preprocessed raw object with artifact masks and corrections applied.
+    raw : mne.io.Raw
+        Preprocessed raw object (a copy; bad channels in ``info['bads']``,
+        bad times as ``BAD_apice`` annotations).
+    artifacts : ArtifactsRaw
+        Artifact masks, provenance layers and processing history (saved with
+        the data as the sidecar ``<name>-apice.npz``).
     summary : SummaryPreprocessing
         Summary object tracking preprocessing metrics.
     report : mne.Report | None
@@ -999,8 +1005,13 @@ def preprocess_apice_default(raw,
 
     # ARTIFACT DETECTION AND CORRECTION -----------------------------------------------------------------------------
 
-    # Initialize artifacts structure
-    raw = RawAPICE(raw, **cfg_define_bcbt_raw)
+    # Initialize artifacts structure (on a copy, as RawAPICE did: the caller's
+    # object is not corrected)
+    if isinstance(raw, RawAPICE):
+        raw, art = _split_apice(raw)
+    else:
+        raw = raw.copy().load_data()
+        art = ArtifactsRaw.from_raw(raw, **cfg_define_bcbt_raw)
 
     if report is not None:
         try:
@@ -1040,34 +1051,34 @@ def preprocess_apice_default(raw,
 
 
     # Detect bad channels
-    raw.detect_bad_channels(cfg=cfg_bad_channels_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
-    raw.deal_with_reference_channels(reference_channels)
-    summary.add_to_summary('artifacts_detection_BadElectrodes', raw, overwrite=True)
+    art.detect_bad_channels(raw, cfg=cfg_bad_channels_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
+    art.deal_with_reference_channels(raw, reference_channels)
+    summary.add_to_summary('artifacts_detection_BadElectrodes', raw, overwrite=True, artifacts=art)
 
     # Detect glitches
-    raw.detect_glitches(cfg=cfg_glitches_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
-    raw.deal_with_reference_channels(reference_channels)
-    summary.add_to_summary('artifacts_detection_Glitches', raw, overwrite=True)
+    art.detect_glitches(raw, cfg=cfg_glitches_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
+    art.deal_with_reference_channels(raw, reference_channels)
+    summary.add_to_summary('artifacts_detection_Glitches', raw, overwrite=True, artifacts=art)
 
     # Correct glitches
-    raw.correct_target_pca(cfg=cfg_target_pca)
+    art.correct_target_pca(raw, cfg=cfg_target_pca)
     Filter(raw, l_freq=l_freq, h_freq=None, n_jobs=n_jobs)
-    summary.add_to_summary('artifacts_correction_TargetPCA', raw, overwrite=True)
+    summary.add_to_summary('artifacts_correction_TargetPCA', raw, overwrite=True, artifacts=art)
 
     # Detect artifacts
-    raw.detect_artifacts(cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
-    raw.deal_with_reference_channels(reference_channels)
-    summary.add_to_summary('artifacts_detection_Artifacts', raw, overwrite=True)
+    art.detect_artifacts(raw, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
+    art.deal_with_reference_channels(raw, reference_channels)
+    summary.add_to_summary('artifacts_detection_Artifacts', raw, overwrite=True, artifacts=art)
 
     # Create a figure to visualize the artifact structure
     if report is not None:
         try:
-            fig_bct = raw.plot_artifact_structure(color_scheme='jet', artifact='BCT')    
+            fig_bct = art.plot_artifact_structure(color_scheme='jet', artifact='BCT')        
             report.add_figure(fig_bct, "Artifacts Matrix (BCT)", section="Preprocess APICE - Raw Data", replace=True)
         except Exception as e:
             print(f"Warning: Could not add raw artifacts matrix to report: {e}")
         try:
-            fig_all = raw.plot_artifact_structure(color_scheme='jet', artifact='all')    
+            fig_all = art.plot_artifact_structure(color_scheme='jet', artifact='all')        
             report.add_figure(fig_all, "Artifacts Matrix (All)", section="Preprocess APICE - Raw Data", replace=True)
         except Exception as e:
             print(f"Warning: Could not add raw artifacts matrix to report: {e}")
@@ -1075,24 +1086,24 @@ def preprocess_apice_default(raw,
     # Add topomap of bad electrodes
     if report is not None:
         try:
-            fig_bad = raw.plot_percentage_of_bad_data_across_sensors()
+            fig_bad = art.plot_percentage_of_bad_data_across_sensors(raw)
             report.add_figure(fig_bad, "Bad data across electrodes", section="Preprocess APICE - Raw Data", replace=True)
         except Exception as e:
             print(f"Warning: Could not add raw bad-data topomap to report: {e}")
     
     # Correct artifacts using spherical spline interpolation per segment
-    raw.correct_spline_segments(cfg=cfg_spline_segments)
+    art.correct_spline_segments(raw, cfg=cfg_spline_segments)
     Filter(raw, l_freq=l_freq, h_freq=None, n_jobs=n_jobs)
-    summary.add_to_summary('artifacts_correction_Segments', raw, overwrite=True)
+    summary.add_to_summary('artifacts_correction_Segments', raw, overwrite=True, artifacts=art)
 
     # Correct channels using spherical spline interpolation
-    raw.correct_spline_channels(cfg=cfg_spline_channels)
-    summary.add_to_summary('artifacts_correction_BadChannels', raw, overwrite=True)
+    art.correct_spline_channels(raw, cfg=cfg_spline_channels)
+    summary.add_to_summary('artifacts_correction_BadChannels', raw, overwrite=True, artifacts=art)
 
     # Re-detect bad data after correction to check if there are still bad channels or time segments that need to be marked as bad after the correction
-    raw.detect_artifacts(cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
-    raw.deal_with_reference_channels(reference_channels)    
-    summary.add_to_summary('artifacts_detection_ArtifactsPostCorrection', raw, overwrite=True)
+    art.detect_artifacts(raw, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
+    art.deal_with_reference_channels(raw, reference_channels)
+    summary.add_to_summary('artifacts_detection_ArtifactsPostCorrection', raw, overwrite=True, artifacts=art)
 
     if report is not None:
         try:
@@ -1125,12 +1136,12 @@ def preprocess_apice_default(raw,
     # Create a figure to visualize the artifact structure
     if report is not None:
         try:
-            fig_bct = raw.plot_artifact_structure(color_scheme='jet', artifact='BCT')    
+            fig_bct = art.plot_artifact_structure(color_scheme='jet', artifact='BCT')        
             report.add_figure(fig_bct, "Artifacts Matrix (BCT)", section="Preprocess APICE - Preprocessed Data", replace=True)
         except Exception as e:
             print(f"Warning: Could not add raw artifacts matrix to report: {e}")
         try:
-            fig_all = raw.plot_artifact_structure(color_scheme='jet', artifact='all')    
+            fig_all = art.plot_artifact_structure(color_scheme='jet', artifact='all')        
             report.add_figure(fig_all, "Artifacts Matrix (All)", section="Preprocess APICE - Preprocessed Data", replace=True)
         except Exception as e:
             print(f"Warning: Could not add raw artifacts matrix to report: {e}")
@@ -1138,7 +1149,7 @@ def preprocess_apice_default(raw,
     # Add topomap of bad electrodes
     if report is not None:
         try:
-            fig = raw.plot_percentage_of_bad_data_across_sensors()
+            fig = art.plot_percentage_of_bad_data_across_sensors(raw)
             report.add_figure(fig, "Bad data across electrodes", section="Preprocess APICE - Preprocessed Data", replace=True)
         except Exception as e:
             print(f"Warning: Could not add preprocessed bad-data topomap to report: {e}")
@@ -1157,7 +1168,7 @@ def preprocess_apice_default(raw,
     if save_data:
         print("Saving preprocessed raw data")
         full_path = output_dir / (file_name + preprocessed_data_suffix + ".fif")
-        raw.export(full_path, overwrite=True)
+        save_raw_apice(raw, art, full_path, overwrite=True)
 
     # Save summary file
     if save_summary:
@@ -1195,10 +1206,26 @@ def preprocess_apice_default(raw,
     if _owns_logger:
         logger.close()
 
-    return raw, summary, report
+    return raw, art, summary, report
 
 
-def segment_default_pipeline(raw, 
+def _split_apice(inst):
+    """Plain MNE copy and the artifacts of a RawAPICE / EpochsAPICE (legacy input)."""
+    from apice import artifacts_sync as _s
+    art = inst.artifacts.copy()
+    if isinstance(inst, RawAPICE):
+        plain = mne.io.RawArray(inst._data.copy(), inst.info.copy(), inst.first_samp, verbose="ERROR")
+        plain.set_annotations(inst.annotations.copy())
+        art.first_samp = int(plain.first_samp)
+    else:
+        plain = mne.EpochsArray(inst.get_data().copy(), inst.info.copy(), events=inst.events.copy(),
+                                event_id=inst.event_id.copy(), tmin=inst.tmin, baseline=inst.baseline,
+                                metadata=inst.metadata, selection=inst.selection.copy(), verbose="ERROR")
+    art.export_to(plain)
+    return plain, art
+
+
+def segment_default_pipeline(raw,  
                    kwargs_events_from_annotations_for_segmentation, 
                    event_time_window,
                    epoch_data_suffix='-epo',
@@ -1225,13 +1252,15 @@ def segment_default_pipeline(raw,
                    n_jobs=-1,
                    report=None,
                    logger=None,
+                   artifacts=None,
                    ):
     """Run epoching, interpolation, bad-epoch marking, and ERP computation.
 
     Parameters
     ----------
-    raw : RawAPICE
-        Preprocessed raw object ready for segmentation.
+    raw : mne.io.Raw | RawAPICE
+        Preprocessed raw object ready for segmentation (modified in place by
+        the filter). A RawAPICE is converted (legacy input).
     kwargs_events_from_annotations_for_segmentation : dict
         Keyword arguments passed to ``mne.events_from_annotations`` for epoching.
     event_time_window : tuple[float, float]
@@ -1285,11 +1314,16 @@ def segment_default_pipeline(raw,
     logger : StdOutLogger | None, default=None
         An existing logger whose stdout redirect is already active.  When
         provided the function will not create, redirect, or close a new logger.
+    artifacts : ArtifactsRaw | None, default=None
+        Artifacts of ``raw`` (e.g. from ``read_raw_apice``). None: built from
+        ``raw`` (``info['bads']``, APICE annotations).
 
     Returns
     -------
-    epochs : EpochsAPICE
-        Segmented data with updated artifact masks.
+    epochs : mne.Epochs
+        Segmented data (bad epochs and reasons in ``epochs.metadata``).
+    artifacts : ArtifactsEpochs
+        Artifact masks of the epochs.
     evokeds : mne.Evoked | dict | None
         Evoked response object(s) computed from good epochs.
     summary : SummaryEpochs
@@ -1305,9 +1339,11 @@ def segment_default_pipeline(raw,
     if not isinstance(raw, mne.io.BaseRaw):
         raise TypeError("raw must be an instance of mne.io.Raw")
     
-    # Check that raw is an instance of RawAPICE, which is required for the segmentation pipeline
-    if not isinstance(raw, RawAPICE):
-        raise TypeError("raw must be an instance of RawAPICE. Please run the preprocess_apice_default function before segmentation to ensure raw is an instance of RawAPICE and has the necessary attributes for segmentation.")    
+    # Artifacts of the continuous data
+    if isinstance(raw, RawAPICE):
+        raw, artifacts = _split_apice(raw)
+    elif artifacts is None:
+        artifacts = ArtifactsRaw.from_raw(raw)
     
     # Check that raw has a montage
     if raw.get_montage() is None:
@@ -1410,7 +1446,8 @@ def segment_default_pipeline(raw,
         metadata = None
     
     # Segment data into epochs, apply artifact correction, and compute evoked responses
-    epochs, evokeds, summary = compute_epochs_and_evoked(raw, 
+    epochs, eart, evokeds, summary = compute_epochs_and_evoked(raw,
+                                   artifacts=artifacts,
                                    kwargs_events_from_annotations=kwargs_events_from_annotations_for_segmentation,
                                    tmin=event_time_window[0], 
                                    tmax=event_time_window[1],
@@ -1425,7 +1462,8 @@ def segment_default_pipeline(raw,
                                    )
     
     epochs_good = epochs.copy()
-    epochs_good.remove_bad_epochs()
+    eart_good = eart.copy()
+    eart_good.remove_bad_epochs(epochs_good)
 
     # n_channels = epochs.info['nchan']
     # epoch_colors = [['black' for i in range(n_channels)] for i in range(len(epochs))]
@@ -1439,12 +1477,12 @@ def segment_default_pipeline(raw,
     # Add epochs artifacts matrix
     if report is not None:
         try:
-            fig = epochs.plot_artifact_structure(color_scheme='jet', artifact='BCT')
+            fig = eart.plot_artifact_structure(color_scheme='jet', artifact='BCT')
             report.add_figure(fig, "Artifacts Matrix (BCT)", section="Epochs All", replace=True)
         except Exception as e:
             print(f"Warning: Could not add epochs artifacts matrix to report: {e}")
         try:
-            fig = epochs.plot_artifact_structure(color_scheme='jet', artifact='all')
+            fig = eart.plot_artifact_structure(color_scheme='jet', artifact='all')
             report.add_figure(fig, "Artifacts Matrix (all)", section="Epochs All", replace=True)
         except Exception as e:
             print(f"Warning: Could not add epochs artifacts matrix to report: {e}")
@@ -1452,7 +1490,7 @@ def segment_default_pipeline(raw,
     # Add epoch rejection summary (all epochs, with rejection reasons)
     if report is not None:
         try:
-            fig = epochs.plot_rejection_summary()
+            fig = eart.plot_rejection_summary()
             report.add_figure(fig, "Rejection Summary", section="Epochs All", replace=True)
         except Exception as e:
             print(f"Warning: Could not add epoch rejection summary to report: {e}")
@@ -1467,7 +1505,7 @@ def segment_default_pipeline(raw,
     # Add topomap of bad electrodes
     if report is not None:
         try:
-            fig = epochs_good.plot_percentage_of_bad_data_across_sensors()
+            fig = eart_good.plot_percentage_of_bad_data_across_sensors(epochs_good)
             report.add_figure(fig, "Bad data across electrodes", section="Epochs Good", replace=True)
         except Exception as e:
             print(f"Warning: Could not add epochs bad-data topomap to report: {e}")
@@ -1506,9 +1544,9 @@ def segment_default_pipeline(raw,
     if save_epochs:
         fullpath_epochs = output_dir / (file_name + epoch_data_suffix + '.fif')
         if save_only_good_epochs:
-            epochs_good.export(fullpath_epochs, overwrite=True)
+            save_epochs_apice(epochs_good, eart_good, fullpath_epochs, overwrite=True)
         else:
-            epochs.export(fullpath_epochs, overwrite=True)
+            save_epochs_apice(epochs, eart, fullpath_epochs, overwrite=True)
 
     # Save evoked responses
     if save_evoked:
@@ -1566,7 +1604,7 @@ def segment_default_pipeline(raw,
     if _owns_logger:
         logger.close()
 
-    return epochs, evokeds, summary, report
+    return epochs, eart, evokeds, summary, report
 
 
 def get_stim_duration(raw, threshold=0.01):
@@ -1758,6 +1796,7 @@ def _normalize_evoked_by(evoked_by):
 
 
 def compute_epochs_and_evoked(raw,
+                 artifacts=None,
                  kwargs_events_from_annotations={},
                  metadata=None,
                  tmin=-0.2, 
@@ -1773,8 +1812,10 @@ def compute_epochs_and_evoked(raw,
 
     Parameters
     ----------
-    raw : RawAPICE
-        Preprocessed raw object containing annotations and artifact masks.
+    raw : mne.io.Raw | RawAPICE
+        Preprocessed raw object containing annotations.
+    artifacts : ArtifactsRaw | None, default=None
+        Artifacts of ``raw``; None: built from ``raw`` (or taken from a RawAPICE).
     kwargs_events_from_annotations : dict, default={}
         Keyword arguments passed to ``mne.events_from_annotations``.
     metadata : pandas.DataFrame | None, default=None
@@ -1800,14 +1841,20 @@ def compute_epochs_and_evoked(raw,
 
     Returns
     -------
-    epochs : EpochsAPICE
-        Segmented epochs with updated artifact masks.
+    epochs : mne.Epochs
+        Segmented epochs (bad epochs and reasons in ``epochs.metadata``).
+    artifacts : ArtifactsEpochs
+        Artifact masks of the epochs.
     evokeds : mne.Evoked | dict | None
         Evoked response object(s) computed from good epochs.
     summary : SummaryEpochs | None
         Updated summary object, or None when no summary was provided.
     """
     evoked_by = _normalize_evoked_by(evoked_by)
+    if isinstance(raw, RawAPICE):
+        raw, artifacts = _split_apice(raw)
+    elif artifacts is None:
+        artifacts = ArtifactsRaw.from_raw(raw)
 
     # get the configurations
     cfg_define_bcbt_epochs = get_cfg(cfg_define_bcbt_epochs, 'define_bcbt_epochs_config.json')
@@ -1818,41 +1865,42 @@ def compute_epochs_and_evoked(raw,
     events_segm, event_id_segm = mne.events_from_annotations(raw, **kwargs_events_from_annotations)
     
     # Segment the continuous data into epochs
-    karg = dict(reject_by_annotation=False,
-            tmin=tmin,
+    karg = dict(tmin=tmin,
             tmax=tmax,
             baseline=baseline,
             preload=True,
             metadata=metadata,
     )
-    epochs = raw.segment_continuous_data(events_segm, event_id_segm, karg)
-    epochs.update_artifacts_params(**cfg_define_bcbt_epochs)
-    
+    epochs, eart = artifacts.segment(raw, events_segm, event_id_segm, reject_by_annotation=False, **karg)
+    eart.update_params(**cfg_define_bcbt_epochs)
+
     # Define BadTimes and BadChannels for the segmented data
-    epochs.define_bcbt()
+    eart.define_bcbt()
+    eart.export_to(epochs)
     if summary is not None:
-        summary.add_to_summary('segmentation_Initial', epochs, overwrite=True)
+        summary.add_to_summary('segmentation_Initial', epochs, overwrite=True, artifacts=eart)
 
     # Apply spherical spline interpolation for artifact correction and re-define BT and BC after interpolation
-    epochs.correct_spline_channels(cfg=cfg_spline_channels)
-    
+    eart.correct_spline_channels(epochs, cfg=cfg_spline_channels)
+
     # Identify and define bad epochs
-    epochs.define_bad_epochs(bad_data=cfg_bad_epochs['bad_data'], 
-                             bad_time=cfg_bad_epochs['bad_time'], 
-                             bad_channel=cfg_bad_epochs['bad_channel'], 
-                             lim_dist=cfg_bad_epochs['lim_dist'], 
-                             lim_gfp=cfg_bad_epochs['lim_gfp'])
-    
+    eart.define_bad_epochs(epochs,
+                           bad_data=cfg_bad_epochs['bad_data'],
+                           bad_time=cfg_bad_epochs['bad_time'],
+                           bad_channel=cfg_bad_epochs['bad_channel'],
+                           lim_dist=cfg_bad_epochs['lim_dist'],
+                           lim_gfp=cfg_bad_epochs['lim_gfp'])
+
 
     # Re-reference the data if specified by the user
     if set_reference is not None:
         epochs.set_eeg_reference(**set_reference)
     if summary is not None:
-        summary.add_to_summary('segmentation_Final', epochs, overwrite=True)
-    
+        summary.add_to_summary('segmentation_Final', epochs, overwrite=True, artifacts=eart)
+
     # Print summary of artifacts and processing
     print("\nSummary:")
-    epochs.artifacts.print_summary()
+    print(eart.print_summary())
     print()
 
     # Compute the evoked responses
@@ -1862,9 +1910,10 @@ def compute_epochs_and_evoked(raw,
         )
     # Remove bad epochs from the data 
     epochs_good = epochs.copy()
-    epochs_good.remove_bad_epochs()
+    eart_good = eart.copy()
+    eart_good.remove_bad_epochs(epochs_good)
     if summary is not None:
-        summary.add_to_summary('segmentation_GoodEpochs', epochs_good, overwrite=True)
+        summary.add_to_summary('segmentation_GoodEpochs', epochs_good, overwrite=True, artifacts=eart_good)
     if evoked_by is not None:
         if evoked_by == "all":
             evokeds = epochs_good.average()
@@ -1878,10 +1927,7 @@ def compute_epochs_and_evoked(raw,
     else:
         evokeds = None
 
-    if summary is not None:
-        return epochs, evokeds, summary
-    else:
-        return epochs, evokeds, None
+    return epochs, eart, evokeds, summary
 
 
 

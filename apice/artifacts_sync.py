@@ -416,6 +416,7 @@ def save(art, fname, overwrite=False):
     meta = dict(format_version=FORMAT_VERSION, identity=artifacts_identity(art),
                 params=art.params, incorporated=sources, snapshot_bads=art.snapshot_bads,
                 thresholds=art.thresholds, history=getattr(art, "history", []),
+                splice_stats=getattr(art, "splice_stats", None),
                 shapes={k: list(np.shape(v)) for k, v in arrays.items()})
     packed = {k: np.packbits(np.asarray(v, bool).ravel()) for k, v in arrays.items()}
     with open(fname, "wb") as f:
@@ -453,6 +454,8 @@ def read(fname, raw=None, verbose=True):
     art.snapshot_bads = meta["snapshot_bads"]
     art.thresholds = meta.get("thresholds", {})
     art.history = meta.get("history", [])
+    if meta.get("splice_stats"):
+        art.splice_stats = meta["splice_stats"]
     if raw is not None:
         align(art, raw, verbose=verbose)
     return art
