@@ -1,13 +1,5 @@
 # APICE-Py: An Open-Source MNE-Python Pipeline for Scalable EEG Preprocessing
 
-## Authors
-- **Jhunlyn Lorenzo**
-- **Nicolò Formento Moletta**
-- **Ana Fló**
-- **Ghislaine Dehaene-Lambertz**
-
----
-
 APICE-Py is a modular and scalable EEG preprocessing pipeline built on top of [MNE-Python](https://mne.tools). It is designed for researchers and practitioners who require reproducible, customizable, and efficient preprocessing of EEG datasets. With support for batch processing, clear logging, and flexible parameters, APICE-Py accelerates EEG analysis workflows in both academic and clinical settings.
 
 ---
@@ -15,7 +7,7 @@ APICE-Py is a modular and scalable EEG preprocessing pipeline built on top of [M
 ## Contents
 
 - [Features](#-features)
-- [What’s New (v0.2.0)](#-whats-new-v020)
+- [What’s New in v0.2.0](#-whats-new-in-v020)
 - [Installation](#installation)
 - [Sample Data](#-sample-data)
 - [Project Structure](#project-structure)
@@ -31,12 +23,12 @@ APICE-Py is a modular and scalable EEG preprocessing pipeline built on top of [M
 ## 🚀 Features
 
 
-- 🧠 Built with [MNE-Python](https://mne.tools)
-- 🧩 Modular pipeline structure
-- ⚙️ Configurable via CLI or direct file editing
-- 🗂️ Batch-friendly design
-- 🧼 Includes filtering, epoching, artifact rejection, and more
-- � ICA with automatic component labeling via [mne-icalabel](https://mne.tools/mne-icalabel)
+- 🧠 Built with [MNE-Python](https://mne.tools): works on plain `mne.io.Raw` / `mne.Epochs` objects
+- 🧩 Modular: run the whole pipeline or single steps (only bad channels, only artifact detection, ...)
+- ⚙️ Configurable via JSON files or the `standard_conf` API
+- 🗂️ Batch-friendly design, with a group summary across recordings
+- 🧼 Includes filtering, artifact detection and correction, epoching and bad-epoch rejection
+- 🔍 ICA with automatic component labeling via [mne-icalabel](https://mne.tools/mne-icalabel)
 - 📄 Generates HTML preprocessing and segmentation reports
 - 🔧 Programmatic configuration API (`standard_conf.py`) for custom pipelines
 - 📐 ERP statistics: computes the Standard Measurement Error (SME)
@@ -47,18 +39,50 @@ APICE-Py is a modular and scalable EEG preprocessing pipeline built on top of [M
 
 ---
 
-## 🆕 What’s New (v0.2.0)
+## 🆕 What’s New in v0.2.0
 
-Key changes from v0.1.0:
+Changes since v0.1.0:
 
-- **Artifact detection engine rewrite** — named algorithm groups, loop-based iteration with early stopping, new `FlatChannel` detector, fixed artifact import/export. → [pipeline docs §5–6](docs/pipeline.md#5-detection-algorithm-classes)
-- **Configurations** — default JSON configs in `apice/default_cfg/`; custom configs via `ArtifactsConfiguration` API. → [pipeline docs §6](docs/pipeline.md#6-configuration-and-execution)
-- **`define_bcbt_functional`** — fixed-point BC/BT derivation guaranteeing mutual consistency. → [pipeline docs §1.2](docs/pipeline.md#inferring-bad-channels-and-bad-times)
-- **ZapLine** — spatial line-noise filter (de Chevigné 2020) replacing classic notch.
-- **Parallelised spline interpolation** — three modes: `'channels'`, `'segments'`, `'auto'`.
-- **ICA sub-pipeline** — pre-ICA detection on a working copy, 1 Hz-filtered fit, automatic component labelling via [mne-icalabel](https://mne.tools/mne-icalabel). → [pipeline docs §1.3](docs/pipeline.md#13-ica-optional)
-- **Ready-to-run scripts** — `script_pipeline_preprocessing.py` and `script_pipeline_segmentation.py` with BIDS support.
-- **ERP statistics** — `compute_sme` computes the Standard Measurement Error (SME) on epochs (`mne.Epochs`).
+**Data structures: plain MNE objects + artifacts** → [pipeline docs §3](docs/pipeline.md#3-data-structures)
+- APICE works on plain `mne.io.Raw` / `mne.Epochs`. The artifact masks live in a separate `ArtifactsRaw` / `ArtifactsEpochs` object; the former `RawAPICE` / `EpochsAPICE` classes are removed.
+- The marks MNE needs are copied into the MNE object: bad channels in `info['bads']`, bad times as `BAD_apice` annotations, bad epochs in the `apice_bad` / `apice_reasons` metadata columns.
+- Everything else (masks, where each mark came from, thresholds, processing history) is saved in a sidecar file `<name>-apice.npz` next to the `.fif`; read and write both with `read_raw_apice` / `save_raw_apice` and `read_epochs_apice` / `save_epochs_apice`.
+- If the MNE object was changed (cropped, resampled, channels dropped), the artifacts are realigned, or an error is raised when that is not possible.
+- Manual edits made in MNE (bad channels added or removed, APICE annotations deleted, `apice_bad` changed) are read back, and other annotations can be included with `incorporate_annotations`.
+
+**Modular steps**
+- Every step is a method of the artifacts object (`detect_bad_channels`, `detect_glitches`, `detect_artifacts`, `correct_target_pca`, `correct_spline_segments`, `correct_spline_channels`, `segment`, `define_bad_epochs`, `remove_bad_epochs`, `normalize`, ...), so single steps can be run on their own and combined with manual edits.
+- Each step is recorded in `artifacts.history` with its configuration, duration and statistics.
+
+**Artifact detection** → [pipeline docs §5–6](docs/pipeline.md#5-detection-algorithm-classes)
+- Detection engine rewrite: named algorithm groups, loop-based iteration with early stopping, new `FlatChannel` detector; default JSON configs in `apice/default_cfg/`, custom configs via the `ArtifactsConfiguration` and `standard_conf` APIs.
+- `define_bcbt_functional`: fixed-point BC/BT derivation guaranteeing mutual consistency. → [pipeline docs §1.2](docs/pipeline.md#inferring-bad-channels-and-bad-times)
+- Frozen thresholds: the relative thresholds of the artifact detection after correction reuse those set before correction (`thresholds_after_correction='reuse'`, default), instead of being recomputed on cleaner data.
+
+**Artifact correction**
+- Segment-wise spline splicing aligns each channel only at the boundaries where it was corrected (bug fix: the original shifted all good channels at every boundary); long corrected segments do not shift the data after them (`splice_max_gap`); optional `'trend'` and `'adaptive'` splicing.
+- Drift correction inside Target PCA and the segment-wise spline correction, set by a `baseline` entry in their configurations.
+- Parallelised spline interpolation, with three modes: `'channels'`, `'segments'`, `'auto'`.
+- The differences from the original MATLAB APICE are listed in [pipeline docs §1.6](docs/pipeline.md#16-differences-from-the-original-apice-matlab).
+
+**Filtering and ICA**
+- ZapLine spatial line-noise filter (de Cheveigné 2020) replacing the classic notch.
+- ICA sub-pipeline: pre-ICA detection on a working copy, 1 Hz-filtered fit, automatic component labelling via [mne-icalabel](https://mne.tools/mne-icalabel); install its dependencies with `pip install -e ".[ica]"`. → [pipeline docs §1.3](docs/pipeline.md#13-ica-optional)
+
+**Epochs**
+- Bad-epoch removal for selected rejection reasons only, manual bad epochs, and epoch normalization.
+
+**Reports and summaries** → [pipeline docs §10](docs/pipeline.md#10-reports-and-summaries)
+- The HTML reports start with an APICE summary: overview, artifacts after each step, where the rejection came from (per detector), corrections, bad channels, thresholds and manual changes; the segmentation report adds epochs per condition and rejection reasons.
+- Group summary across the recordings of an output folder (CSV and HTML), flagging recordings with too much bad data or too few good epochs per condition.
+
+**ERP statistics**
+- `compute_sme` computes the Standardized Measurement Error (SME) on epochs, absolute or relative.
+
+**Scripts, tutorial and tests**
+- Ready-to-run scripts `script_pipeline_preprocessing.py` and `script_pipeline_segmentation.py` with BIDS support, and `script_create_custom_configuration.py`.
+- The tutorial notebook `apice_tutorial.ipynb` shows the pipeline, single steps, manual edits and custom configurations.
+- Test suite on synthetic EEG with known artifacts, run on GitHub Actions; many bug fixes in detection, correction, epoch rejection, ICA cleaning and the pipeline.
 
 ---
 
@@ -152,7 +176,9 @@ apice-py/
 │   ├── _create_default_configuration.py  # Regenerates default JSON configs
 │   ├── utils.py                    # Utility functions and config loading
 │   └── default_cfg/                # Default JSON configurations bundled with the package
-├── test_data/                      # Example recording for testing
+├── docs/                           # Pipeline documentation and architecture notes
+├── tests/                          # Test suite (synthetic EEG with known artifacts)
+├── test_data/                      # Example recording and its outputs
 ├── electrode_layout/               # Example montage files (.sfp)
 ├── apice_tutorial.ipynb            # Tutorial notebook
 ├── script_create_custom_configuration.py
@@ -219,15 +245,17 @@ import mne
 from apice import ArtifactsRaw, save_raw_apice
 
 raw = mne.io.read_raw_fif("sub-01_raw.fif", preload=True)
+raw.filter(0.1, 40)                   # APICE expects filtered data
 art = ArtifactsRaw.from_raw(raw)
 art.detect_bad_channels(raw)          # only bad channels ...
 art.detect_artifacts(raw)             # ... or only artifact detection, corrections, etc.
 print(raw.info["bads"], art.history)
 save_raw_apice(raw, art, "sub-01-preproc-raw.fif")
 
+events, event_id = mne.events_from_annotations(raw)
 epochs, eart = art.segment(raw, events, event_id, tmin=-0.2, tmax=0.8, baseline=None)
-eart.define_bad_epochs(epochs)
-eart.remove_bad_epochs(epochs)
+eart.define_bad_epochs(epochs)        # bad epochs (artifacts, distance, GFP)
+eart.remove_bad_epochs(epochs)        # drop them (or only some reasons: reasons=["artifacts"])
 ```
 
 ### 4. Customize pipeline configurations
@@ -250,10 +278,11 @@ cfg = cfg_detect_artifacts_motion(rejection_level=3, max_loops=5)
 ### 5. Compute ERP statistics
 
 ```python
-from apice import compute_sme
+from apice import compute_sme, read_epochs_apice
 
-# Compute the Standard Measurement Error on epochs (e.g. from apice.steps.read_epochs_apice)
-sme = compute_sme(epochs, ...)
+# Standardized Measurement Error of the mean amplitude 100-400 ms, per channel
+epochs, eart = read_epochs_apice("sub-01-preproc-raw-epo.fif")
+sme = compute_sme(epochs, condition="animal/bird", start=0.1, stop=0.4)
 ```
 
 ---
@@ -265,25 +294,10 @@ sme = compute_sme(epochs, ...)
 ---
 ## 📖 Citation
 
-If you use this repository in your research, please cite:
+If you use APICE-Py in your research, please cite:
 
-```bibtex
-@misc{lorenzo_2025_17151631,
-  author       = {Lorenzo, Jhunlyn and
-                  Formento Moletta, Nicolò and
-                  Fló, Ana and
-                  Dehaene-Lambertz, Ghislaine},
-  title        = {APICE-Py: An Open-Source MNE-Python Pipeline for
-                   Scalable EEG Preprocessing
-                  },
-  month        = sep,
-  year         = 2025,
-  publisher    = {Zenodo},
-  version      = {0.1.0},
-  doi          = {10.5281/zenodo.17151631},
-  url          = {https://doi.org/10.5281/zenodo.17151631},
-}
-```
+- Lorenzo, J., Formento Moletta, N., Fló, A., & Dehaene-Lambertz, G. (2025). *APICE-Py: An Open-Source MNE-Python Pipeline for Scalable EEG Preprocessing* (Version 0.1.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.17151631
+- Fló, A., Gennari, G., Benjamin, L., & Dehaene-Lambertz, G. (2022). Automated Pipeline for Infants Continuous EEG (APICE): A flexible pipeline for developmental cognitive studies. *Developmental Cognitive Neuroscience*, *54*, 101077. https://doi.org/10.1016/j.dcn.2022.101077
 
 
 ---
