@@ -74,6 +74,9 @@ def prepare(raw, artifacts=None, incorporate=None, verbose=True, **params):
         raise NotImplementedError("incorporating annotations is only available for continuous data")
     for kw in incorporate or []:
         changed = bool(artifacts.incorporate_annotations(raw, verbose=verbose, **kw)) or changed
+    # which declared reference channels are still flat (apice.reference)
+    from apice import reference as _ref
+    changed = _ref.refresh(artifacts, raw, verbose=verbose) or changed
     # BC / BT are re-derived before the next detection / correction only if
     # something changed (otherwise the step sees exactly what the previous one left)
     artifacts._rederive = getattr(artifacts, "_rederive", False) or changed

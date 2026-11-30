@@ -15,8 +15,9 @@ from prettytable import PrettyTable
 
 # Import functions and classes from apice library
 from apice.filter import * 
-from apice.artifacts_structure import Artifacts 
-import apice.artifacts_detection  
+from apice.artifacts_structure import Artifacts
+import apice.artifacts_detection
+from apice import reference as _ref
 
 
 
@@ -472,7 +473,7 @@ def run_algorithms(raw, cfg: str | Path | dict = None, force_cfg=False, l_freq=N
             # the loop that triggers the stop are kept too: they used to be
             # discarded, which with min_loops=0 could drop real artifacts found
             # in the first loop.
-            raw.artifacts.BCT = np.logical_or(raw.artifacts.BCT, bct_new)
+            raw.artifacts.BCT = np.logical_or(raw.artifacts.BCT, _ref.mask_bct(raw.artifacts, bct_new))
 
             # if the new rejection is below the minimum rejection threshold and we have reached the minimum number of loops, stop iterating
             if new_rej < min_rejection and loop_counter > min_loops:

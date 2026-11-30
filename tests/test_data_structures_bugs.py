@@ -60,26 +60,7 @@ def test_annotation_with_two_channels_marks_both():
     assert not bct[[0, 2, 3, 4, 6, 7]].any()
 
 
-# ---------------------------------------------------------------- #18
-def test_reference_channels_raw_with_two_references():
-    r = quiet(attach_artifacts, plain_raw())
-    r.artifacts.BT[0, 100:200] = True
-    r.artifacts.BCT[2, :] = True
-    step(r, "deal_with_reference_channels", ["E2", "E4"])
-    bct = np.asarray(r.artifacts.BCT)
-    for ch in (2, 4):
-        assert bct[ch, 100:200].all()
-        assert not bct[ch, :100].any() and not bct[ch, 200:].any()
-
-
-def test_reference_channels_epochs_with_two_references():
-    ep = mne.make_fixed_length_epochs(plain_raw(), duration=2.0, preload=True, verbose=False)
-    e = quiet(attach_artifacts, ep)
-    e.artifacts.BT[1, 0, 50:80] = True
-    step(e, "deal_with_reference_channels", ["E2", "E4"])
-    bct = np.asarray(e.artifacts.BCT)
-    assert bct[1][[2, 4]][:, 50:80].all()
-    assert not bct[0][[2, 4]].any()
+# #18 (reference channels): see tests/test_reference.py
 
 
 # ---------------------------------------------------------------- #7

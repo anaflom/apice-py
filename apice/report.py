@@ -34,7 +34,6 @@ STEP_LABELS = {
     "correct_target_pca": "Target PCA correction",
     "correct_spline_segments": "Segment-wise spline correction",
     "correct_spline_channels": "Channel-wise spline correction",
-    "deal_with_reference_channels": "Reference channels",
     "segment": "Epoching",
     "define_bad_epochs": "Bad-epoch criteria",
     "remove_bad_epochs": "Bad epochs removed",
@@ -126,6 +125,15 @@ def steps_table(summary_df, metrics=("%_bad_data", "%_bad_times", "%_bad_channel
 
 
 # ------------------------------------------------------------ preprocessing
+def _reference_text(art):
+    refs = list(getattr(art, "reference_channels", None) or [])
+    if not refs:
+        return "none declared"
+    act = set(c for c, a in zip(art.ch_names, getattr(art, "ref_mask", [])) if a)
+    return ", ".join(f"{c} ({'flat: never marked bad nor interpolated' if c in act else 'not flat: normal channel'})"
+                     for c in refs)
+
+
 def overview_raw(raw, art, thresholds_mode=None):
     """Recording, result and settings of a preprocessed Raw."""
     sf = raw.info["sfreq"]
@@ -138,6 +146,7 @@ def overview_raw(raw, art, thresholds_mode=None):
         ("Corrected data", _pct(np.mean(art.CCT) * 100)),
         ("Bad times", f"{_pct(bt.mean() * 100)} ({bt.sum() / sf:.1f} s in {len(st)} segments)"),
         ("Bad channels at the end", ", ".join(bc) if bc else "none"),
+        ("Reference channels", _reference_text(art)),
     ]
     if thresholds_mode:
         rows.append(("Thresholds after correction", thresholds_mode))
@@ -153,8 +162,6 @@ def history_table(art):
     """One row per step: what it did, duration, and the masks after it."""
     rows = []
     for h in art.history:
-        if h["step"] == "deal_with_reference_channels":
-            continue
         st = h.get("stats", {})
         cfg = h.get("cfg") if isinstance(h.get("cfg"), dict) else {}
         extra = []
@@ -230,7 +237,7 @@ def corrections_table(art):
 
 def bad_channels_table(raw, art, reference_channels=None):
     """Channels that were bad at some step: when, how much bad data, interpolated?"""
-    reference_channels = set(reference_channels or [])
+    reference_channels = set(reference_channels or getattr(art, "reference_channels", None) or [])
     first = {}
     for h in art.history:
         for c in (h.get("stats", {}).get("bad_channels_after") or []):

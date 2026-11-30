@@ -53,6 +53,7 @@ Changes since v0.1.0:
 **Modular steps**
 - Every step is a method of the artifacts object (`detect_bad_channels`, `detect_glitches`, `detect_artifacts`, `correct_target_pca`, `correct_spline_segments`, `correct_spline_channels`, `segment`, `define_bad_epochs`, `remove_bad_epochs`, `normalize`, ...), so single steps can be run on their own and combined with manual edits.
 - Each step is recorded in `artifacts.history` with its configuration, duration and statistics.
+- Recorded reference channels (e.g. `VREF`) are declared once (`reference_channels`) and handled inside every step while they are flat: never marked bad, not counted when bad channels and bad times are derived, never interpolated; ICA leaves them out of the fit or re-references back to them. → [pipeline docs §1.2](docs/pipeline.md#reference-channels)
 
 **Artifact detection** → [pipeline docs §5–6](docs/pipeline.md#5-detection-algorithm-classes)
 - Detection engine rewrite: named algorithm groups, loop-based iteration with early stopping, new `FlatChannel` detector; default JSON configs in `apice/default_cfg/`, custom configs via the `ArtifactsConfiguration` and `standard_conf` APIs.

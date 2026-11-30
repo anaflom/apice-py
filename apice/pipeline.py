@@ -115,7 +115,11 @@ def run_preprocessing(input_dir,
     picks : str | list | slice, default='eeg'
         Channels to keep during preprocessing.
     reference_channels : list[str] | str | None, default=None
-        Reference channels to preserve in artifact handling.
+        Recorded reference channel(s) (e.g. ``'VREF'``), flat in the original
+        reference. While they are flat, APICE never marks them bad, leaves them
+        out of the threshold statistics and of the bad-channel / bad-time
+        derivation, and never interpolates them (see ``apice.reference``). Also
+        passed to the ICA (unless ``ica_parameters`` sets ``reference_channels``).
     crop_times : tuple[float, float] | None, default=None
         Optional ``(tmin, tmax)`` crop window in seconds.
     crop_from_beginning : float | None, default=None
@@ -277,7 +281,8 @@ def run_preprocessing(input_dir,
                 # defaults the user may override, then the arguments the batch
                 # run controls (passing any of them in ica_parameters used to
                 # raise "got multiple values for keyword argument")
-                ica_kwargs = dict(create_report=True, save_ica=True, save_cfg=True)
+                ica_kwargs = dict(create_report=True, save_ica=True, save_cfg=True,
+                                  reference_channels=reference_channels)
                 ica_kwargs.update(ica_parameters)
                 ica_kwargs.update(save_data=False, save_report=False, save_log=False,
                                   output_dir=output_dir, file_name=file_name,
@@ -871,7 +876,8 @@ def preprocess_apice_default(raw,
     save_cfg : bool, default=True
         If True, save the effective preprocessing configurations to JSON.
     reference_channels : list[str] | str | None, default=None
-        Reference channels to preserve during bad-channel handling.
+        Recorded reference channel(s), flat in the original reference: never
+        marked bad nor interpolated while they are flat (see ``apice.reference``).
     l_freq : float, default=0.10
         High-pass cutoff frequency in Hz.
     h_freq : float | None, default=40
@@ -1054,7 +1060,8 @@ def preprocess_apice_default(raw,
 
     # Initialize artifacts structure (on a copy: the caller's object is not corrected)
     raw = raw.copy().load_data()
-    art = ArtifactsRaw.from_raw(raw, **cfg_define_bcbt_raw)
+    # the reference channels are handled inside every step while they are flat (apice.reference)
+    art = ArtifactsRaw.from_raw(raw, reference_channels=reference_channels, **cfg_define_bcbt_raw)
 
     if report is not None:
         try:
@@ -1095,12 +1102,10 @@ def preprocess_apice_default(raw,
 
     # Detect bad channels
     art.detect_bad_channels(raw, cfg=cfg_bad_channels_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
-    art.deal_with_reference_channels(raw, reference_channels)
     summary.add_to_summary('artifacts_detection_BadElectrodes', raw, overwrite=True, artifacts=art)
 
     # Detect glitches
     art.detect_glitches(raw, cfg=cfg_glitches_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts)
-    art.deal_with_reference_channels(raw, reference_channels)
     summary.add_to_summary('artifacts_detection_Glitches', raw, overwrite=True, artifacts=art)
 
     # Correct glitches (with the drift correction of its 'baseline' setting)
@@ -1110,7 +1115,6 @@ def preprocess_apice_default(raw,
     # Detect artifacts (its relative thresholds are stored for the detection after correction)
     art.detect_artifacts(raw, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts,
                          thresholds='record')
-    art.deal_with_reference_channels(raw, reference_channels)
     summary.add_to_summary('artifacts_detection_Artifacts', raw, overwrite=True, artifacts=art)
 
     # Create a figure to visualize the artifact structure
@@ -1145,7 +1149,6 @@ def preprocess_apice_default(raw,
     # Re-detect bad data after correction to check if there are still bad channels or time segments that need to be marked as bad after the correction
     art.detect_artifacts(raw, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts, h_freq=h_freq_artifacts,
                          thresholds=thresholds_after_correction)
-    art.deal_with_reference_channels(raw, reference_channels)
     summary.add_to_summary('artifacts_detection_ArtifactsPostCorrection', raw, overwrite=True, artifacts=art)
 
     if report is not None:

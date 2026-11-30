@@ -16,6 +16,7 @@ from scipy.stats import yeojohnson
 import warnings
 
 
+from apice import reference as _ref
 from apice.thresholds import detector_key, resolve as _resolve_thresholds
 from apice.utils import  (get_data_size,
                          mask_bad_segments,
@@ -161,6 +162,9 @@ class DetectionMethod:
                 bct, _ = mask_bad_segments(bct, mask_length, axis=1)
             else:
                 bct, _ = mask_bad_segments(bct, mask_length, axis=2)
+
+        # the active (flat) reference channels are never marked (apice.reference)
+        bct = _ref.mask_bct(raw.artifacts, bct)
 
         # keep some info
         n = np.size(bct)
@@ -1202,7 +1206,10 @@ class ModifyRejection:
                 print('-- {}: '.format(k), self.params[k])
 
     def _steps_post_reject(self, bct, raw, change_to=1):
-        
+
+        # the active (flat) reference channels are not changed (apice.reference)
+        bct = _ref.mask_bct(raw.artifacts, bct)
+
         # keep some info
         n = np.size(bct)
         self.rej_new = np.sum(np.logical_and(raw.artifacts.BCT==0, bct) )/ n
@@ -1668,12 +1675,13 @@ def reject_relative_per_cha(data, art, thresh, iq_half=False, remove_bt=True, re
         bct = np.reshape(bct,(n_epochs,n_channels,n_samples))
         bt = np.reshape(bt,(n_epochs,1,n_samples))
         
-    # mark as nan data already rejected
+    # mark as nan data already rejected, and the active (flat) reference channels
     data_rej = data.copy()
     if remove_bct:
         data_rej[bct==1] = np.nan    
     if remove_bt:
         data_rej[np.tile(bt,(1,n_channels,1))==1] = np.nan    
+    _ref.exclude_from_stats(art, data_rej)
     
     # limits per channel (NaN: no data to compute them)
     for el in np.arange(n_channels):
@@ -1782,12 +1790,13 @@ def reject_relative(data, art, thresh, iq_half=False, remove_bt=True, remove_bct
         bt = np.reshape(bt,(n_epochs,1,n_samples))
         bc = np.reshape(bc,(n_epochs,n_channels,1))
         
-    # mark as nan data already rejected
+    # mark as nan data already rejected, and the active (flat) reference channels
     data_rej = data.copy()
     if remove_bct:
         data_rej[bct==1] = np.nan    
     if remove_bt:
         data_rej[np.tile(bt,(1,n_channels,1))==1] = np.nan    
+    _ref.exclude_from_stats(art, data_rej)
     if remove_bc:
         data_rej[np.tile(bc,(1,1,n_samples))==1] = np.nan       
     

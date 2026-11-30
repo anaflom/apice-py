@@ -150,6 +150,17 @@ After each detection group, `define_bcbt_functional` converts the cumulative BCT
 
 The convergence guarantee is important: at the fixed point, every BC channel truly exceeds the threshold when computed over non-BT time, and every BT sample truly exceeds the threshold when computed over non-BC channels. This mutual consistency is not guaranteed by multi-cycle approaches that apply progressively stricter thresholds without iterating to convergence.
 
+##### Reference Channels
+
+A recorded reference channel (e.g. `VREF` of EGI nets) is flat (zero) while the data are in their original reference. APICE must not mark it bad, count it as a bad channel when deriving bad times, or interpolate it. The reference channels are declared once, `ArtifactsRaw.from_raw(raw, reference_channels=['VREF'])` (`reference_channels` in `run_preprocessing` / `preprocess_apice_default`); they are saved in the sidecar and passed on to the epochs at segmentation. Before every step APICE checks which of them are still flat in the data (`apice.reference`); only those are *active*:
+
+- the detectors never mark them, and their data are left out of the statistics of the relative thresholds;
+- they are not counted when BC and BT are derived; they are never bad channels (a manual bad mark on them is ignored, with a warning, while they are active); their BCT row equals BT, so that the bad-data percentages stay comparable across channels;
+- the corrections therefore never interpolate them; the segment-wise spline uses them as good neighbours (their value, 0, is the true potential at the reference);
+- ICA (`clean_ica`, `reference_channels`) leaves them out of the fit in the original reference, and keeps them in the fit and re-references back to them when it is fitted in average reference (`original_ref_channels`; `exclude_ica` / `original_ref_channels` given explicitly still take precedence).
+
+After re-referencing (average reference in the segmentation, linked mastoids, ...) they are no longer flat and become normal channels. A channel that is zero everywhere and not declared is reported in the log (it is probably the reference). The former explicit step `deal_with_reference_channels`, run after each detection, is replaced by this handling: within a detection step the reference no longer counts as a bad channel when bad times are derived, nor leaves the threshold statistics only after a first detector marked it.
+
 ---
 
 #### 1.3 ICA (Optional)
@@ -252,19 +263,15 @@ This is the most effective correction for localised artifacts confined to a few 
 | 12 | High-pass filter (0.1 Hz) | Re-applied to ICA-cleaned data |
 | 13 | ZapLine (optional) | Configured separately from Phase 1 |
 | 14 | Low-pass filter (40 Hz) | Removes high-frequency content |
-| 15 | Initialise artifact structures | BCT / BC / BT / CCT matrices created |
+| 15 | Initialise artifact structures | BCT / BC / BT / CCT matrices created; reference channels declared (never marked bad nor interpolated while flat, see Reference Channels) |
 | 16 | **Detect bad channels** | Flags globally broken/noisy channels (BC) |
-| 17 | Protect reference channels | Reference electrode excluded from rejection |
-| 18 | **Detect glitches** | BCT updated with transient spikes and pops |
-| 19 | Protect reference channels | |
-| 20 | **Correct glitches — Target PCA** | Short artifact segments removed; drift correction (high-pass) as part of the correction |
-| 21 | **Detect artifacts** | BCT updated with motion, muscle, and other artifacts |
-| 22 | Protect reference channels | |
-| 23 | **Correct segments — Segment-wise spline** | Localised bad segments repaired; drift correction (high-pass) as part of the correction |
-| 24 | **Correct channels — Channel-wise spline** | Globally bad channels interpolated |
-| 25 | **Re-detect artifacts** | Final sweep to flag remaining bad data after correction |
-| 26 | Protect reference channels | |
-| 27 | Export | `.fif`, HTML report, summary CSV, JSON configs |
+| 17 | **Detect glitches** | BCT updated with transient spikes and pops |
+| 18 | **Correct glitches — Target PCA** | Short artifact segments removed; drift correction (high-pass) as part of the correction |
+| 19 | **Detect artifacts** | BCT updated with motion, muscle, and other artifacts |
+| 20 | **Correct segments — Segment-wise spline** | Localised bad segments repaired; drift correction (high-pass) as part of the correction |
+| 21 | **Correct channels — Channel-wise spline** | Globally bad channels interpolated |
+| 22 | **Re-detect artifacts** | Final sweep to flag remaining bad data after correction |
+| 23 | Export | `.fif`, HTML report, summary CSV, JSON configs |
 
 #### 1.6 Differences from the Original APICE (MATLAB)
 
@@ -274,7 +281,7 @@ The default pipeline follows the MATLAB APICE (Fló et al. 2022) step by step. B
 |---|---|---|---|
 | Splicing after long corrected segments | Method 1 shifts the data after every corrected segment so that they start where the segment ends; the offsets accumulate and are removed by the following high-pass. | Same for segments up to 1 s. Segments longer than 1 s do not shift the data after them: the segment's start is aligned to the data before it and its end is ramped linearly to meet the data after it, which keep their level. A level difference across a long artifact is mostly slow activity, removed by the high-pass, whereas a step artifact is a brief jump. Counted as `n_splice_long`. | `splice_max_gap` (default 1 s; `None` restores the original behaviour, fully only together with `splice_method='1_legacy_buggy'`) in the Target PCA and segment-wise spline configs |
 | Method 1 splicing in the segment-wise spline correction (bug fix) | The segments are cut wherever the set of bad channels changes (kept in APICE-Py), and at every segment boundary method 1 shifts **all** channels that are good before it, including channels that were not interpolated there. These shifts (each one sample-to-sample difference) accumulate as a random walk in good data; after the high-pass they still produced most of the new false alarms of the final detection (development data, 2026-11: 0.20 % of samples on real data, 0.72 % with added artifacts). | Each channel is aligned only at the boundaries where it was interpolated just before or just after; channels not interpolated are not changed. New false alarms: 0.017 % and 0.012 %; clean data and step correction unchanged. Target PCA is not affected (it already splices one channel at a time). | `splice_method=1` (default). The original behaviour is available as `splice_method='1_legacy_buggy'` for comparison only: it warns and will be removed. |
-| Thresholds after correction | The final artifact detection (step 25) recomputes all relative thresholds on the corrected data. | The relative thresholds (Q1/Q3 ± k·IQR, per channel or pooled) set by the artifact detection before correction (step 21, its last loop when loops are used) are stored per detector and channel and reused in step 25. Recomputing them on cleaner data lowers them (by about 3–7 % in the development data) and adds false alarms. Where no stored limit matches (other detector parameters, a channel without a limit), it is recomputed with a warning. The limits are saved in the sidecar file. | `thresholds_after_correction='reuse'` (default) in `preprocess_apice_default` / `run_preprocessing`; `'recompute'` restores the original behaviour. Per detection step: `thresholds='record' \| 'reuse' \| 'recompute'` (see `apice/thresholds.py`) |
+| Thresholds after correction | The final artifact detection (step 22) recomputes all relative thresholds on the corrected data. | The relative thresholds (Q1/Q3 ± k·IQR, per channel or pooled) set by the artifact detection before correction (step 19, its last loop when loops are used) are stored per detector and channel and reused in step 22. Recomputing them on cleaner data lowers them (by about 3–7 % in the development data) and adds false alarms. Where no stored limit matches (other detector parameters, a channel without a limit), it is recomputed with a warning. The limits are saved in the sidecar file. | `thresholds_after_correction='reuse'` (default) in `preprocess_apice_default` / `run_preprocessing`; `'recompute'` restores the original behaviour. Per detection step: `thresholds='record' \| 'reuse' \| 'recompute'` (see `apice/thresholds.py`) |
 
 Options added in APICE-Py that are **not** the default (e.g. `splice_method='adaptive'` or `'trend'`, `splice_undecidable`) are described in the corresponding sections and do not change the default pipeline.
 
@@ -408,17 +415,17 @@ by the former `RawAPICE.export` / `EpochsAPICE.export` are not read.
 The user's decisions survive the re-derivation of BC / BT and re-running the
 bad-epoch criteria.
 
-**Methods of `ArtifactsRaw`** (taking the Raw): `from_raw`,
+**Methods of `ArtifactsRaw`** (taking the Raw): `from_raw` (with `reference_channels`, see 1.2 Reference Channels),
 `detect_bad_channels`, `detect_glitches`, `detect_artifacts`,
 `correct_target_pca`, `correct_spline_segments`, `correct_spline_channels`,
-`deal_with_reference_channels`, `segment`, `incorporate_annotations`,
+`segment`, `incorporate_annotations`,
 `align_to`, `export_to`, `sync_from`, `save`,
 `plot_percentage_of_bad_data_across_sensors`; and, on the masks only,
 `define_bcbt`, `plot_artifact_structure`, `plot_bad_channels_bar`,
 `plot_bad_times_line`, `print_summary`.
 
 **Methods of `ArtifactsEpochs`** (taking the Epochs): `from_epochs`,
-`detect_*`, `correct_*`, `deal_with_reference_channels`, `normalize`,
+`detect_*`, `correct_*`, `normalize`,
 `define_bad_epochs`, `define_bad_epochs_artifacts` / `_dist` / `_gfp` /
 `_manual`, `remove_bad_epochs`, `bad_epochs`, `align_to`, `export_to`,
 `sync_from`, `save`, `plot_percentage_of_bad_data_across_sensors`,

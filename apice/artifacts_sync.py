@@ -352,14 +352,19 @@ def incorporate(art, raw, pattern, source="manual", remove=False, verbose=True):
     return n
 
 
-def from_mne(raw, verbose=True, **params):
+def from_mne(raw, verbose=True, reference_channels=None, **params):
     """New ArtifactsRaw for ``raw`` from its ``info['bads']`` and APICE annotations.
 
     ``info['bads']`` -> ``BCmanual``. ``BAD_apice`` annotations found without a
     sidecar are kept as bad on all channels (their channel-time masks are lost).
-    Other annotations are not read (see ``incorporate``)."""
+    Other annotations are not read (see ``incorporate``). ``reference_channels``:
+    the recorded reference channel(s) (see ``apice.reference``)."""
+    from apice import reference as _ref
     from apice.artifacts_structure import ArtifactsRaw
     art = ArtifactsRaw(raw, **params)
+    _ref.declare(art, reference_channels)
+    _ref.refresh(art, raw, verbose=verbose)
+    _ref.suggest(art, raw, verbose=verbose)
     apice = apice_marks(raw)
     if apice.any():
         art.BCT[:, apice] = True
@@ -394,6 +399,7 @@ def save(art, fname, overwrite=False):
     meta = dict(format_version=FORMAT_VERSION, identity=artifacts_identity(art),
                 params=art.params, incorporated=sources, snapshot_bads=art.snapshot_bads,
                 thresholds=art.thresholds, history=getattr(art, "history", []),
+                reference_channels=list(getattr(art, "reference_channels", []) or []),
                 splice_stats=getattr(art, "splice_stats", None),
                 shapes={k: list(np.shape(v)) for k, v in arrays.items()})
     packed = {k: np.packbits(np.asarray(v, bool).ravel()) for k, v in arrays.items()}
@@ -434,6 +440,10 @@ def read(fname, raw=None, verbose=True):
     art.history = meta.get("history", [])
     if meta.get("splice_stats"):
         art.splice_stats = meta["splice_stats"]
+    art.reference_channels = list(meta.get("reference_channels", []))
+    art.ref_mask = np.zeros(art.n_channels, bool)
     if raw is not None:
         align(art, raw, verbose=verbose)
+        from apice import reference as _ref
+        _ref.refresh(art, raw, verbose=verbose)
     return art

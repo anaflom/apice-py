@@ -282,7 +282,7 @@ Implemented:
 
 - `apice/epochs_rejection.py`: the bad-epoch criteria (`define_bad_epochs`,
   `_artifacts`, `_dist`, `_gfp`, `_manual`), `epochs_to_remove`,
-  `deal_with_reference_channels`, `plot_rejection_summary`,
+  `plot_rejection_summary`,
   `plot_percentage_of_bad_data_across_sensors`, as functions of
   `(epochs, artifacts)`, moved unchanged from `EpochsAPICE`, which now calls
   them (no change of behaviour; existing tests pass).
@@ -310,11 +310,11 @@ Implemented:
     they show an APICE output); files of `EpochsAPICE.export`
     (`-artifacts.csv`) are read without loss.
 - `ArtifactsRaw`: `from_raw`, `detect_*`, `correct_*`,
-  `deal_with_reference_channels`, `segment`,
+  `segment`,
   `plot_percentage_of_bad_data_across_sensors`.
 - `ArtifactsEpochs`: `from_epochs`, `align_to`, `export_to`, `sync_from`,
   `save`, `bad_epochs`, `detect_*`, `correct_*`,
-  `deal_with_reference_channels`, `normalize`, `define_bad_epochs*`,
+  `normalize`, `define_bad_epochs*`,
   `remove_bad_epochs`, `plot_rejection_summary`,
   `plot_percentage_of_bad_data_across_sensors` (the other plots already were
   methods). `define_bcbt` applies `BCgood` / `BCmanual`.

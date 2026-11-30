@@ -186,12 +186,15 @@ def sync(art, epochs, verbose=True):
     return changes
 
 
-def from_mne(epochs, verbose=True, **params):
+def from_mne(epochs, verbose=True, reference_channels=None, **params):
     """New ArtifactsEpochs for ``epochs``: ``info['bads']`` -> ``BCmanual``;
     an ``apice_bad`` metadata column (APICE output without sidecar) -> ``BE``
     and reasons."""
     from apice.artifacts_structure import ArtifactsEpochs
     art = ArtifactsEpochs(epochs, **params)
+    from apice import reference as _ref
+    _ref.declare(art, reference_channels)
+    _ref.refresh(art, epochs, verbose=verbose)
     md = epochs.metadata
     if md is not None and BAD_COLUMN in md.columns:
         art.set_be(md[BAD_COLUMN].to_numpy().astype(bool))
@@ -216,6 +219,7 @@ def save(art, fname, overwrite=False):
                 times=[float(t) for t in art.times], params=art.params,
                 rejection_reasons=[sorted(r) for r in art.rejection_reasons],
                 snapshot_bads=art.snapshot_bads, thresholds=art.thresholds, history=art.history,
+                reference_channels=list(getattr(art, "reference_channels", []) or []),
                 shapes={k: list(np.shape(v)) for k, v in arrays.items()})
     packed = {k: np.packbits(np.asarray(v, bool).ravel()) for k, v in arrays.items()}
     with open(fname, "wb") as f:
@@ -249,8 +253,12 @@ def read(fname, epochs=None, verbose=True):
     art.snapshot_bad_epochs = arr.get("snapshot_bad_epochs")
     art.thresholds = meta.get("thresholds", {})
     art.history = meta.get("history", [])
+    art.reference_channels = list(meta.get("reference_channels", []))
+    art.ref_mask = np.zeros(art.n_channels, bool)
     if epochs is not None:
         align(art, epochs, verbose=verbose)
+        from apice import reference as _ref
+        _ref.refresh(art, epochs, verbose=verbose)
     return art
 
 
@@ -275,6 +283,7 @@ def segment(raw, art_raw, events, event_id, reject_by_annotation=False, verbose=
     art = ArtifactsEpochs(epochs)  # default epoch parameters (define_bcbt_epochs_config.json)
     art.BCmanual = np.asarray(art_raw.BCmanual, bool).reshape(-1).copy()
     art.BCgood = np.asarray(art_raw.BCgood, bool).copy()
+    art.reference_channels = list(getattr(art_raw, "reference_channels", []) or [])
     bt_raw = np.asarray(art_raw.BT, bool).reshape(1, n_raw)
     for ep in range(len(epochs)):
         idx = onsets[ep] + offsets
@@ -287,6 +296,8 @@ def segment(raw, art_raw, events, event_id, reject_by_annotation=False, verbose=
         art.CCT[ep] = np.asarray(art_raw.CCT)[:, idx]
         art.BT[ep] = bt_raw[:, idx]
         art.BC[ep] = np.asarray(art_raw.BC, bool).reshape(-1, 1)
+    from apice import reference as _ref
+    _ref.refresh(art, epochs, verbose=verbose)
     art.history = list(getattr(art_raw, "history", [])) + [
         dict(step="segment", cfg=dict(event_id=str(event_id), reject_by_annotation=reject_by_annotation,
                                       **{k: str(v) for k, v in epoching_kwargs.items()}))]

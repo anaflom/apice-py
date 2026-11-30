@@ -386,26 +386,6 @@ def epochs_to_remove(art, reasons=None):
     return np.array([bool(r & reasons) for r in art.rejection_reasons], dtype=bool)
 
 
-def deal_with_reference_channels(inst, art, reference_channels):
-    """Reference channels are never bad channels; their BCT is bad only at bad times."""
-    if reference_channels is None:
-        return
-    idx = [inst.ch_names.index(ch) for ch in reference_channels if ch in inst.ch_names]
-    if not idx:
-        return
-    if np.ndim(art.BCT) == 2:   # raw
-        art.BC[idx, 0] = False
-        art.BCT[idx, :] = False
-        bt = np.asarray(art.BT[0, :], dtype=bool)
-        art.BCT[np.ix_(idx, bt)] = True
-    else:                       # epochs
-        art.BC[:, idx, 0] = False
-        art.BCT[:, idx, :] = False
-        for i in range(np.shape(art.BCT)[0]):
-            bt = np.asarray(art.BT[i, 0, :], dtype=bool)
-            art.BCT[i][np.ix_(idx, bt)] = True
-
-
 def plot_percentage_of_bad_data_across_sensors(inst, art):
     """Topographic percentage of bad data per channel (bad times excluded)."""
     from matplotlib import pyplot as plt

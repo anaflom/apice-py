@@ -46,8 +46,9 @@ def main():
     # List of electrodes to drop (e.g., dead channels, etc.) 
     DROP_ELECTRODES = ['E125','E126','E127','E128']
 
-    # If the reference channel(s) are included in the data, indicate them here to avoid them being detected as bad channels and interpolated. 
-    # If the reference channel(s) are not included in the data, set this parameter to None or an empty list.
+    # Recorded reference channel(s), flat in the original reference (e.g. 'VREF' for EGI nets). While they are flat,
+    # APICE never marks them bad nor interpolates them, and the ICA leaves them out of the fit (original reference)
+    # or re-references back to them (average reference). Set to None if the reference is not in the data.
     REFERENCE_CHANNELS = ['VREF']   
     
     # Pick only eeg channels for preprocessing (e.g., for infant EEG data, it is common to have many non-EEG channels such as EOG, EMG, etc. that can be excluded from preprocessing). 
@@ -87,7 +88,6 @@ def main():
         'h_freq_ica': None,  # High-pass frequency for ICA
         'l_freq_artifacts':None,  # Low-pass frequency for artifact detection (set to None to not apply specific low-pass filtering for artifact detection)
         'h_freq_artifacts':None,  # High-pass frequency for artifact detection (set to None to not apply specific high-pass filtering for artifact detection)
-        'original_ref_channels': REFERENCE_CHANNELS, # List with reference channels if included in the data.
         'n_components': 'auto',  # Number of ICA components to compute. If float between 0 and 1, select the number of components to explain the specified variance. If int > 1, select the specified number of components. If None, select all components. If 'auto', the number of components will be automatically determined based on the number of channels and amount good data available to fit the ICA model (n_samples ≥ 30 x n_channel**2).
         'method': 'picard',  # ICA method to use (e.g., 'fastica', 'infomax', 'picard', etc.). See MNE documentation for more details.
         'fit_params': dict(ortho=False, extended=True),  # Additional parameters to pass to the ICA fit method. See MNE documentation for more details.

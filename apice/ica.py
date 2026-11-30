@@ -9,6 +9,7 @@ from mne_icalabel import label_components
 
 
 
+from apice import reference as _ref
 from apice.artifacts_structure import ArtifactsRaw
 from apice.utils import get_cfg
 from apice.filter import Filter
@@ -201,6 +202,7 @@ def clean_ica(raw,
               iclabel_labels_to_exclude = ['eye blink', 'muscle artifact', 'heart beat', 'line noise', 'channel noise'],
               iclabel_set_average_reference=True,
               original_ref_channels=None,
+              reference_channels=None,
               eog_channels=None,
               eog_bipolar_anodes=None,
               eog_bipolar_cathodes=None,
@@ -311,6 +313,14 @@ def clean_ica(raw,
         * If None, the artifact signal is estimated in average reference space and subtracted
           from the data in its original reference. The artifact present at the reference
           electrode itself (common to all channels) cannot be removed in this case.
+    reference_channels : list of str | str | None
+        Recorded reference channel(s), flat in the original reference (as in
+        ``run_preprocessing``; see ``apice.reference``). Those still flat in
+        ``raw`` are handled automatically: the pre-ICA detection does not mark
+        them bad; when fitting in the original reference they are left out of
+        the fit (added to ``exclude_ica``); when fitting in average reference
+        they are kept in the fit and the data are re-referenced back to them
+        (``original_ref_channels``, unless given explicitly).
     eog_channels : list of str or None
         Existing channel names to use as EOG proxies with find_bads_eog
         (only used when ``label_components_method='correlation'``).
@@ -422,6 +432,26 @@ def clean_ica(raw,
     # ICA is fitted and applied in average reference space only when using ICLabel with average reference
     use_avg_ref = (label_components_method == 'iclabel') and iclabel_set_average_reference
 
+    # recorded reference channels still flat in the data (apice.reference): out of the fit in the
+    # original reference; in the fit and re-referenced back to them in average reference
+    if isinstance(reference_channels, str):
+        reference_channels = [reference_channels]
+    flat_refs = []
+    for ch in reference_channels or []:
+        if ch not in raw.ch_names:
+            print(f"Warning: reference channel '{ch}' is not in the data; ignored")
+        elif np.ptp(raw.get_data(picks=[ch])) <= _ref.FLAT_TOL:
+            flat_refs.append(ch)
+    if flat_refs:
+        if use_avg_ref:
+            if original_ref_channels is None:
+                original_ref_channels = list(flat_refs)
+                print(f"Reference channels {flat_refs}: kept in the ICA fit (average reference) and used to "
+                      "re-reference back")
+        else:
+            exclude_ica = list(exclude_ica or []) + [c for c in flat_refs if c not in (exclude_ica or [])]
+            print(f"Reference channels {flat_refs} are flat: left out of the ICA fit")
+
     # check the original_ref_channels parameter
     if original_ref_channels is not None:
         if isinstance(original_ref_channels, str):
@@ -483,7 +513,7 @@ def clean_ica(raw,
     print("\nDetecting artifacts and marking bad data for ICA fitting...")
     print("------------------------------------")
     raw_ica = raw.copy().load_data()
-    art_ica = ArtifactsRaw.from_raw(raw_ica, **cfg_bcbt)
+    art_ica = ArtifactsRaw.from_raw(raw_ica, reference_channels=flat_refs, **cfg_bcbt)
     # detection; bad channels and bad times are exported to raw_ica
     # (info['bads'], BAD_apice annotations), so they are not used for the ICA decomposition
     art_ica.detect_artifacts(raw_ica, cfg=cfg_artifacts_detection, l_freq=l_freq_artifacts,
@@ -730,6 +760,8 @@ def clean_ica(raw,
                 "iclabel_lim_probability": iclabel_lim_probability,
                 "iclabel_set_average_reference": iclabel_set_average_reference,
                 "original_ref_channels": original_ref_channels,
+                "reference_channels": reference_channels,
+                "exclude_ica": exclude_ica,
                 "eog_channels": eog_channels,
                 "eog_bipolar_anodes": eog_bipolar_anodes,
                 "eog_bipolar_cathodes": eog_bipolar_cathodes,

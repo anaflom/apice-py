@@ -15,6 +15,7 @@ import numpy as np
 from prettytable import PrettyTable 
 
 # Import specific modules from your project's modules
+from apice import reference as _ref
 from apice.utils import (get_data_size, include_short_bad_segments, reject_short_good_segments, mask_bad_segments, get_cfg)
 
 
@@ -666,6 +667,9 @@ class Artifacts:
             self.ch_names = obj.ch_names
             self.sfreq = obj.info['sfreq']
             self.times = obj.times
+            # recorded reference channels (apice.reference); set with from_raw / from_epochs
+            self.reference_channels = []
+            self.ref_mask = np.zeros(n_channels, bool)
             # Assign the initialized matrices to the attributes.
             for artifact_type in artifacts_types.keys():
                 setattr(self, artifact_type, artifacts_types[artifact_type])
@@ -790,12 +794,14 @@ class ArtifactsRaw(Artifacts):
 
     # ---- plain MNE objects (architecture step 1, see apice.artifacts_sync)
     @classmethod
-    def from_raw(cls, raw, verbose=True, **params):
+    def from_raw(cls, raw, reference_channels=None, verbose=True, **params):
         """Artifacts for a plain MNE Raw: ``info['bads']`` -> manual bad
         channels, ``BAD_apice`` annotations read (other annotations: see
-        ``incorporate_annotations``)."""
+        ``incorporate_annotations``). ``reference_channels``: the recorded
+        reference channel(s), flat in the original reference, which APICE then
+        never marks bad nor interpolates (see ``apice.reference``)."""
         from apice.artifacts_sync import from_mne
-        return from_mne(raw, verbose=verbose, **params)
+        return from_mne(raw, verbose=verbose, reference_channels=reference_channels, **params)
 
     def detect_bad_channels(self, raw, cfg=None, l_freq=None, h_freq=None, incorporate=None, verbose=True,
                             thresholds='record'):
@@ -837,14 +843,6 @@ class ArtifactsRaw(Artifacts):
         """Channel-wise spline correction (see ``apice.steps.correct_spline_channels``)."""
         from apice import steps
         steps.correct_spline_channels(raw, self, cfg=cfg, incorporate=incorporate, verbose=verbose)
-        return self
-
-    def deal_with_reference_channels(self, raw, reference_channels):
-        """Reference channels are never bad channels (BCT bad only at bad times)."""
-        from apice import steps, epochs_rejection as er
-        steps.run_on_artifacts(raw, self, lambda r: er.deal_with_reference_channels(r, self, reference_channels),
-                               step="deal_with_reference_channels",
-                               cfg=dict(reference_channels=reference_channels))
         return self
 
     def segment(self, raw, events, event_id, reject_by_annotation=False, verbose=True, **epoching_kwargs):
@@ -894,6 +892,7 @@ class ArtifactsRaw(Artifacts):
             bc = (bc & ~self.BCgood) | np.asarray(self.BCmanual, bool).reshape(-1)
         if hasattr(self, 'BTgood'):
             bt = bt & ~self.BTgood
+        bc = _ref.without_reference(self, bc)
         return bc, bt
 
     def update_bc(self, bc):
@@ -1047,11 +1046,11 @@ class ArtifactsRaw(Artifacts):
                 # docs/architecture_notes.md); it used to be ignored silently
                 warnings.warn("keep_rejected_previous is ignored with bcbt_method='functional' "
                               "(only manual bad channels, BCmanual, are kept)", stacklevel=2)
-            bc, bt, _ = define_bcbt_functional(
-                self.BCT,
+            # without the active (flat) reference channels (apice.reference)
+            bc, bt, _ = _ref.derive(
+                define_bcbt_functional, self, self.BCT, self.BCmanual,
                 self.params['thresh_bad_times'],
                 self.params['thresh_bad_channels'],
-                bc_manual=self.BCmanual,
             )
         else:
             if keep_rejected_previous == 'bt':
@@ -1062,11 +1061,11 @@ class ArtifactsRaw(Artifacts):
                 bc_pre = self.BC == 1
             else:
                 bc_pre = None
-            bc, bt, _ = define_bcbt_fix(
-                self.BCT,
+            bc, bt, _ = _ref.derive(
+                define_bcbt_fix, self, self.BCT, self.BCmanual,
                 self.params['thresh_bad_times'],
                 self.params['thresh_bad_channels'],
-                bt=bt_pre, bc=bc_pre, bc_manual=self.BCmanual,
+                bt=bt_pre, bc=bc_pre,
             )
 
         # Remove too short artifacts
@@ -1084,9 +1083,10 @@ class ArtifactsRaw(Artifacts):
         # manual bad channels and "good" overrides (provenance layers)
         bc, bt = self._apply_layers(bc, bt)
 
-        # Update rejected data
+        # Update rejected data (active reference channels: never bad, BCT = bad times)
         self.set_bc(bc)
         self.set_bt(bt)
+        _ref.enforce(self)
 
         # Display rejected data
         self.display_rejected_data()
@@ -1265,11 +1265,12 @@ class ArtifactsEpochs(Artifacts):
 
     # ---- plain MNE epochs (architecture step 3, see apice.artifacts_sync_epochs)
     @classmethod
-    def from_epochs(cls, epochs, verbose=True, **params):
+    def from_epochs(cls, epochs, reference_channels=None, verbose=True, **params):
         """Artifacts for plain MNE epochs (``info['bads']`` -> manual bad channels;
-        an ``apice_bad`` metadata column -> bad epochs)."""
+        an ``apice_bad`` metadata column -> bad epochs). ``reference_channels``:
+        see ``ArtifactsRaw.from_raw``."""
         from apice.artifacts_sync_epochs import from_mne
-        return from_mne(epochs, verbose=verbose, **params)
+        return from_mne(epochs, verbose=verbose, reference_channels=reference_channels, **params)
 
     def align_to(self, epochs, verbose=True):
         """Realign the masks to ``epochs`` after MNE operations (epochs by
@@ -1335,13 +1336,6 @@ class ArtifactsEpochs(Artifacts):
         """Channel-wise spline correction (see ``apice.steps.correct_spline_channels``)."""
         from apice import steps
         steps.correct_spline_channels(epochs, self, cfg=cfg, verbose=verbose)
-        return self
-
-    def deal_with_reference_channels(self, epochs, reference_channels):
-        """Reference channels are never bad channels (BCT bad only at bad times)."""
-        from apice import epochs_rejection as er
-        self._step(epochs, lambda e: er.deal_with_reference_channels(e, self, reference_channels),
-                   step="deal_with_reference_channels", cfg=dict(reference_channels=reference_channels))
         return self
 
     def normalize(self, epochs, **kwargs):
@@ -1584,11 +1578,11 @@ class ArtifactsEpochs(Artifacts):
                 # docs/architecture_notes.md); it used to be ignored silently
                 warnings.warn("keep_rejected_previous is ignored with bcbt_method='functional' "
                               "(only manual bad channels, BCmanual, are kept)", stacklevel=2)
-            bc, bt, _ = define_bcbt_functional(
-                self.BCT,
+            # without the active (flat) reference channels (apice.reference)
+            bc, bt, _ = _ref.derive(
+                define_bcbt_functional, self, self.BCT, self.BCmanual,
                 self.params['thresh_bad_times'],
                 self.params['thresh_bad_channels'],
-                bc_manual=self.BCmanual,
             )
         else:
             if keep_rejected_previous == 'bt':
@@ -1599,11 +1593,11 @@ class ArtifactsEpochs(Artifacts):
                 bc_pre = self.BC == 1
             else:
                 bc_pre = None
-            bc, bt, _ = define_bcbt_fix(
-                self.BCT,
+            bc, bt, _ = _ref.derive(
+                define_bcbt_fix, self, self.BCT, self.BCmanual,
                 self.params['thresh_bad_times'],
                 self.params['thresh_bad_channels'],
-                bt=bt_pre, bc=bc_pre, bc_manual=self.BCmanual,
+                bt=bt_pre, bc=bc_pre,
             )
 
         for ep in range(self.n_epochs): 
@@ -1628,10 +1622,12 @@ class ArtifactsEpochs(Artifacts):
         if hasattr(self, 'BCgood'):
             bc = np.asarray(bc, bool).reshape(self.n_epochs, self.n_channels, 1)
             bc = (bc & ~self.BCgood[None, :, None]) | np.asarray(self.BCmanual, bool).reshape(1, -1, 1)
+        bc = _ref.without_reference(self, np.asarray(bc, bool).reshape(self.n_epochs, self.n_channels, 1))
 
-        # Update rejected data
+        # Update rejected data (active reference channels: never bad, BCT = bad times)
         self.set_bc(bc)
         self.set_bt(bt)
+        _ref.enforce(self)
         
         # Display rejected data
         self.display_rejected_data()

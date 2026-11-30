@@ -2,7 +2,7 @@ file_id,step,length,%_corrected_data,%_bad_data,%_bad_channels,%_bad_times,n_spl
 test_recording-raw,artifacts_detection_BadElectrodes,180.0,0.0,0.91,0.0,0.0,,,,
 test_recording-raw,artifacts_detection_Glitches,180.0,0.0,11.52,0.0,12.21,,,,
 test_recording-raw,artifacts_correction_TargetPCA,180.0,1.05,11.34,0.0,12.21,,,,0.0
-test_recording-raw,artifacts_detection_Artifacts,180.0,1.05,20.83,0.0,21.24,,,,0.0
-test_recording-raw,artifacts_correction_Segments,180.0,4.47,18.65,0.0,21.24,,,,32.0
-test_recording-raw,artifacts_correction_BadChannels,180.0,4.47,18.65,0.0,21.24,,,,32.0
-test_recording-raw,artifacts_detection_ArtifactsPostCorrection,180.0,4.47,21.47,0.0,22.11,,,,32.0
+test_recording-raw,artifacts_detection_Artifacts,180.0,1.05,20.85,0.0,21.2,,,,0.0
+test_recording-raw,artifacts_correction_Segments,180.0,4.55,18.62,0.0,21.2,,,,32.0
+test_recording-raw,artifacts_correction_BadChannels,180.0,4.55,18.62,0.0,21.2,,,,32.0
+test_recording-raw,artifacts_detection_ArtifactsPostCorrection,180.0,4.55,21.37,0.0,22.08,,,,32.0
