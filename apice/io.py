@@ -129,11 +129,13 @@ def get_files_to_process(input_dir,
     elif isinstance(data_selection_method, list) and all(
         isinstance(pattern, str) for pattern in data_selection_method
     ):
-        # Method list[str]: Include files matching any provided pattern.
+        # Method list[str]: Include valid files matching any provided pattern
+        # (a pattern like 'sub-04*' must not pick up the -apice.npz sidecars).
+        valid = set(valid_files)
         matched_files = set()
         for pattern in data_selection_method:
             for file in input_dir.glob(pattern):
-                if file.is_file():
+                if file in valid:
                     matched_files.add(file)
         files_to_process = sorted(matched_files, key=lambda p: p.name.lower())
 

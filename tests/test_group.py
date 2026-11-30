@@ -93,6 +93,26 @@ def test_epochs_counts_from_summary(folders, tmp_path):
     assert r["n_events"] == 20 and r["n_bad_epochs"] == 2 and r["n_good_epochs"] == 16
 
 
+def test_condition_of_another_task_not_flagged(tmp_path):
+    """A recording without condition 'b' (another task) has it empty, not 0, and is not flagged
+    for it; a condition in event_id whose epochs were all lost counts as 0."""
+    raw, art, ep, eart = _recording(5)
+    quiet(save_epochs_apice, ep, eart, tmp_path / "s5-preproc-raw-epo.fif")
+    raw, art, ep, eart = _recording(6)
+    only_a = ep["a"]
+    eart_a = quiet(type(eart).from_epochs, only_a)
+    only_a.event_id = {"a": 1}
+    quiet(save_epochs_apice, only_a, eart_a, tmp_path / "s6-preproc-raw-epo.fif")
+    raw, art, ep, eart = _recording(7)
+    lost_b = ep.copy().drop(ep.events[:, 2] == 2, verbose="ERROR")  # event_id keeps 'b', no 'b' epochs
+    assert "b" in lost_b.event_id
+    quiet(save_epochs_apice, lost_b, quiet(type(eart).from_epochs, lost_b), tmp_path / "s7-preproc-raw-epo.fif")
+    r = quiet(group.group_summary_epochs, tmp_path, min_good_epochs=5).set_index("recording")
+    assert pd.isna(r.loc["s6", "good: b"]) and r.loc["s6", "good: a"] == 9 and r.loc["s6", "flag"] == ""
+    assert r.loc["s7", "good: b"] == 0 and "b" in r.loc["s7", "flag"]
+    assert (tmp_path / "group" / "group-epochs.html").exists()
+
+
 def test_empty_folder(tmp_path):
     assert quiet(group.group_summary_preprocessing, tmp_path).empty
     assert "No recordings found" in (tmp_path / "group" / "group-preproc.html").read_text(encoding="utf-8")

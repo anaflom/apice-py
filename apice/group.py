@@ -152,7 +152,8 @@ def epochs_row(epochs, art, recording, summary_csv=None):
                        **{"%_bad_epochs": float(fin["%_bad_epochs"])})
     reasons = pd.Series([x for r, b in zip(art.rejection_reasons, be) if b for x in r]).value_counts()
     row["rejection_reasons"] = ", ".join(f"{k} ({v})" for k, v in reasons.items())
-    good = {f"good: {c}": int(((cond == c) & ~be).sum()) for c in sorted(set(cond))}
+    # every condition of the recording's event_id (0 if all its epochs were lost)
+    good = {f"good: {c}": int(((cond == c) & ~be).sum()) for c in sorted(set(epochs.event_id) | set(cond))}
     return row, good
 
 
@@ -179,7 +180,9 @@ def group_summary_epochs(output_dir, min_good_epochs=MIN_GOOD_EPOCHS, max_bad_ep
     Columns ``good: <condition>`` give the good epochs per condition. Flags
     recordings with fewer than ``min_good_epochs`` good epochs in a condition
     or more than ``max_bad_epochs`` % bad epochs (None disables a criterion).
-    A condition missing from a recording counts as 0 good epochs. With
+    The conditions of a recording are those of its ``event_id`` (0 good epochs
+    when all its epochs were lost); a condition the recording does not have
+    (e.g. another task in the same folder) is left empty and not flagged. With
     ``save``, writes ``group/group-epochs.csv`` and ``.html``.
     """
     import mne
@@ -201,7 +204,7 @@ def group_summary_epochs(output_dir, min_good_epochs=MIN_GOOD_EPOCHS, max_bad_ep
     df = pd.DataFrame(rows)
     if len(df):
         good_cols = sorted(c for c in df.columns if c.startswith("good: "))
-        df[good_cols] = df[good_cols].fillna(0).astype(int)
+        df[good_cols] = df[good_cols].astype("Int64")  # empty where the recording has no such condition
         df = df[[c for c in df.columns if c not in good_cols and c != "rejection_reasons"] + good_cols
                 + ["rejection_reasons"]]
         df = flag_epochs(df, min_good_epochs, max_bad_epochs)
@@ -232,7 +235,7 @@ def _bars(ax, d, cols, labels, colors=None):
     h = 0.8 / len(cols)
     for i, (c, lab) in enumerate(zip(cols, labels)):
         kw = dict(color=colors[i]) if colors else {}
-        ax.barh(y + ((len(cols) - 1) / 2 - i) * h, d[c], height=h, label=lab, **kw)
+        ax.barh(y + ((len(cols) - 1) / 2 - i) * h, d[c].astype(float).fillna(0), height=h, label=lab, **kw)
     ax.set_xlim(left=0, right=max(1.0, ax.get_xlim()[1]))
     ax.grid(axis="x", alpha=0.3)
     return y

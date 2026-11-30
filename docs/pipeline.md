@@ -717,4 +717,6 @@ recordings, a figure, statistics across recordings, the full table with flagged 
 e.g. `run_segmentation(..., group_summary={'min_good_epochs': 20})`. The functions can also be called on
 their own: `apice.group.group_summary_epochs(output_dir, min_good_epochs=20)` returns the DataFrame. When
 only the good epochs were saved (`save_only_good_epochs=True`), the epoch counts come from the recording's
-`summary/<name>-summary-epo.csv`; a condition missing from a recording counts as 0 good epochs.
+`summary/<name>-summary-epo.csv`; a recording's conditions are those of its `event_id` (0 good epochs when all
+its epochs were lost); a condition the recording does not have (e.g. another task in the same folder) is left
+empty and not flagged.
