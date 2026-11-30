@@ -103,6 +103,13 @@ python -m pip install -e .
 
 This installs the package from `pyproject.toml` and links the local source, so changes in the `apice/` folder are immediately available without reinstalling.
 
+Optional extras:
+
+```bash
+python -m pip install -e ".[ica]"    # ICA step (apply_ica=True): python-picard, scikit-learn, onnxruntime (ICLabel)
+python -m pip install -e ".[test]"   # running the tests: pytest, scikit-learn
+```
+
 Optional: if you only want to install dependency pins from the requirements file, run:
 
 ```bash

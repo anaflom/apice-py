@@ -22,8 +22,16 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+# ICA step (apply_ica=True): Picard (the default ICA method), FastICA
+# (scikit-learn) and the ICLabel classifier backend (onnxruntime)
+ica = [
+    "python-picard>=0.7",
+    "scikit-learn>=1.5",
+    "onnxruntime>=1.18",
+]
 test = [
     "pytest>=8",
+    "scikit-learn>=1.5",  # tests/test_ica.py fits a FastICA
 ]
 
 [tool.setuptools.packages.find]
