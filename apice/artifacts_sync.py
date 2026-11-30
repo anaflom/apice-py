@@ -1,7 +1,7 @@
 """Keep an ``ArtifactsRaw`` object in step with a plain MNE Raw (architecture step 1).
 
 APICE keeps its artifact masks in an ``ArtifactsRaw`` object next to a plain
-``mne.io.Raw`` (see ``docs/architecture_notes.md``, section 3). This module
+``mne.io.Raw`` (see ``docs/pipeline.md``, section 3). This module
 
 - realigns the masks after the Raw was changed with MNE (channels picked,
   dropped, reordered or added; cropped; resampled), or raises

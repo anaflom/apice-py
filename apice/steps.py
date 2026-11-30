@@ -2,7 +2,7 @@
 
 Each step takes and returns ``(raw, artifacts)``: a plain ``mne.io.Raw`` and
 an ``ArtifactsRaw`` object kept next to it (see
-``docs/architecture_notes.md``, section 3). Before the step the artifacts are
+``docs/pipeline.md``, section 3). Before the step the artifacts are
 realigned to the data (if the Raw was changed with MNE), the changes the user
 made to APICE's own marks are read back (deleted ``BAD_apice`` annotations
 and channels removed from ``info['bads']`` become good, channels added to it

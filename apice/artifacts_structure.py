@@ -788,7 +788,7 @@ class ArtifactsRaw(Artifacts):
             self.ch_names = list(raw.ch_names)
             self.first_samp = int(raw.first_samp)
             self.times = np.asarray(raw.times).copy()
-            # provenance layers (docs/architecture_notes.md, sections 1 and 3)
+            # provenance layers (docs/pipeline.md, section 3)
             from apice.artifacts_sync import init_layers
             init_layers(self)
 
@@ -1042,8 +1042,8 @@ class ArtifactsRaw(Artifacts):
         if method == 'functional':
             if keep_rejected_previous is not None:
                 # not supported by the fixed-point method (forced bad times /
-                # channels belong to the provenance revision, see
-                # docs/architecture_notes.md); it used to be ignored silently
+                # channels are handled by the provenance layers, see
+                # docs/pipeline.md, section 3); it used to be ignored silently
                 warnings.warn("keep_rejected_previous is ignored with bcbt_method='functional' "
                               "(only manual bad channels, BCmanual, are kept)", stacklevel=2)
             # without the active (flat) reference channels (apice.reference)
@@ -1574,8 +1574,8 @@ class ArtifactsEpochs(Artifacts):
         if method == 'functional':
             if keep_rejected_previous is not None:
                 # not supported by the fixed-point method (forced bad times /
-                # channels belong to the provenance revision, see
-                # docs/architecture_notes.md); it used to be ignored silently
+                # channels are handled by the provenance layers, see
+                # docs/pipeline.md, section 3); it used to be ignored silently
                 warnings.warn("keep_rejected_previous is ignored with bcbt_method='functional' "
                               "(only manual bad channels, BCmanual, are kept)", stacklevel=2)
             # without the active (flat) reference channels (apice.reference)

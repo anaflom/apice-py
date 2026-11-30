@@ -14,6 +14,7 @@ APICE-Py is a modular and scalable EEG preprocessing pipeline built on top of [M
 - [Usage](#usage)
 - [Documentation](#-documentation)
 - [Citation](#-citation)
+- [Planned work](#️-planned-work)
 - [Contributing](#-contributing)
 - [License](#-license)
 - [Acknowledgements](#-acknowledgements)
@@ -300,6 +301,18 @@ If you use APICE-Py in your research, please cite:
 - Lorenzo, J., Formento Moletta, N., Fló, A., & Dehaene-Lambertz, G. (2025). *APICE-Py: An Open-Source MNE-Python Pipeline for Scalable EEG Preprocessing* (Version 0.1.0) [Computer software]. Zenodo. https://doi.org/10.5281/zenodo.17151631
 - Fló, A., Gennari, G., Benjamin, L., & Dehaene-Lambertz, G. (2022). Automated Pipeline for Infants Continuous EEG (APICE): A flexible pipeline for developmental cognitive studies. *Developmental Cognitive Neuroscience*, *54*, 101077. https://doi.org/10.1016/j.dcn.2022.101077
 
+
+---
+## 🗺️ Planned work
+
+- Validation of v0.2.0 on held-out recordings and public datasets; then removal of
+  `splice_method='1_legacy_buggy'` (kept only to compare with the original APICE; it warns
+  when used).
+- Max-change detector: mark only the samples between the window minimum and maximum (plus a
+  margin) instead of the whole window.
+- Thresholds: mixture models giving per-sample artifact probabilities that can be combined
+  across detectors.
+- Detection methods for low-density recordings; reporting improvements.
 
 ---
 ## 🤝 Contributing

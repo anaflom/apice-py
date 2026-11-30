@@ -349,8 +349,7 @@ Evoked responses are computed from epochs not flagged as bad (BE = False). The `
 APICE keeps its artifact masks **next to** plain MNE objects (`mne.io.Raw`,
 `mne.Epochs`), in an `ArtifactsRaw` / `ArtifactsEpochs` object (section 4),
 and copies the essential marks into the MNE object so that MNE functions and
-other toolboxes see them. Design and decisions: `docs/architecture_notes.md`,
-section 3.
+other toolboxes see them.
 
 #### Plain MNE objects + Artifacts
 

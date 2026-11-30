@@ -2,15 +2,15 @@
 
 APICE-Py is the Python / MNE port of the APICE EEG preprocessing pipeline
 (Fló et al. 2022), designed for infant data but usable with adults.
-Active development branch: `feature/major-update` (not `main`).
+Active development branch: `feature/architecture` (v0.2.0; not `main`).
 
 ## Read first
 
-- `docs/architecture_notes.md`: requirements and options for the ongoing
-  architecture revision, including the **provenance requirement for bad
-  channels / bad times** (derived-from-BCT marks must be regenerable; manual
-  and other-source marks must be kept and survive export/reload).
-- `docs/pipeline.md`: description of the pipeline steps and classes.
+- `docs/pipeline.md`: description of the pipeline steps and classes. Section 3
+  describes the data structures, including the **provenance of bad channels /
+  bad times** (derived-from-BCT marks must be regenerable; manual and
+  other-source marks must be kept and survive export/reload).
+- README, "Planned work": open items.
 
 ## Environment and tests
 
