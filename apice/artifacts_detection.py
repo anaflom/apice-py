@@ -1020,8 +1020,10 @@ class ChannelCorr(DetectionMethod):
         chacorr_tw = np.empty((n_epochs, n_channels, n_tw))
         chacorr_tw[:] = np.nan
 
-        # compute excluding from the computation dead channels (all zeros)
-        idx_cha = np.sum(eeg_data, axis=(0,2))!=0
+        # compute excluding dead channels: constant (e.g. all zeros) in every epoch. Not a sum
+        # == 0 test: a zero-mean channel (e.g. after a high-pass) can sum to exactly 0 or not
+        # depending on the floating-point summation order (this excluded a live channel on Linux)
+        idx_cha = np.any(np.ptp(eeg_data, axis=2) > 0, axis=0)
         for ep in range(n_epochs):
             for itw in range(n_tw):
                 d = eeg_data[ep][idx_cha][:, i_t[:, itw]]  

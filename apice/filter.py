@@ -141,7 +141,7 @@ class ZapLine:
         
         current_data = data.copy()
         chunk_size = int(self.chunk_duration * sfreq)
-        starts = range(0, data.shape[0], chunk_size)
+        bounds = self._chunk_bounds(data.shape[0], chunk_size)
         
         # To store stats for the final text summary
         summary_stats = []
@@ -152,9 +152,7 @@ class ZapLine:
             
             # Run ZapLine core
             results = Parallel(n_jobs=self.n_jobs)(
-                delayed(self._zapline_core)(
-                    current_data[s:min(s+chunk_size, data.shape[0])], sfreq, f
-                ) for s in starts
+                delayed(self._zapline_core)(current_data[s:e], sfreq, f) for s, e in bounds
             )
             current_data = np.concatenate(results, axis=0)
             
@@ -198,6 +196,17 @@ class ZapLine:
         ax.grid(True, alpha=0.2)
         plt.tight_layout()
         return fig
+
+    @staticmethod
+    def _chunk_bounds(n_samples, chunk_size):
+        """(start, stop) of the chunks; a last chunk shorter than half a chunk is
+        merged into the previous one (a few samples are too short to filter)."""
+        if chunk_size <= 0 or n_samples <= chunk_size:
+            return [(0, n_samples)]
+        starts = list(range(0, n_samples, chunk_size))
+        if n_samples - starts[-1] < chunk_size / 2:
+            starts.pop()
+        return list(zip(starts, starts[1:] + [n_samples]))
 
     @staticmethod
     def _zapline_core(x, sfreq, fline):

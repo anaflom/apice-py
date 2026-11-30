@@ -285,12 +285,15 @@ def define_bad_epochs_gfp(epochs, art, lim_gfp=2, lim_bad_time_gfp=None, lim_mea
 
     n_electrodes, n_samples, n_epochs = get_data_size(epochs)
     be_gfp = np.full(n_epochs, False)
-    if n_epochs > 1:
+    if keeppre:
+        be_old = np.reshape(art.BE.copy(), n_epochs)
+    else:
+        be_old = np.full(n_epochs, False)
+    if relative and n_epochs > 1 and be_old.all():
+        # the relative thresholds come from the good epochs: none are left
+        print('--> All epochs are already bad: no reference for the relative GFP thresholds, criterion skipped')
+    elif n_epochs > 1:
         epochs_ = epochs.copy()
-        if keeppre:
-            be_old = np.reshape(art.BE.copy(), n_epochs)
-        else:
-            be_old = np.full(n_epochs, False)
         if l_freq_filter or h_freq_filter:
             epochs_.filter(l_freq_filter, h_freq_filter)
         epochs_.set_eeg_reference(ref_channels='average')

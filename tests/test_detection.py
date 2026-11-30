@@ -68,6 +68,24 @@ def test_bad_channels_clean_data(n_channels, seed):
     assert len(bad_channels(r)) <= max(1, n_channels // 32)
 
 
+def test_channel_corr_zero_sum_channel_not_dead():
+    """Bug (CI on Linux): ChannelCorr treated channels whose values sum to exactly 0 as dead
+    and never measured them; a zero-mean live channel sums to 0 or not depending on the
+    floating-point summation order. Integer-valued samples make the sum exactly 0 everywhere."""
+    from apice.artifacts_detection import ChannelCorr
+    s = SyntheticEEG(32, duration=30, seed=3)
+    s.add_flat(s.ch_names[3])
+    raw, _ = s.build()
+    rng = np.random.default_rng(0)
+    x = rng.integers(-1000, 1000, raw.n_times).astype(float)
+    x[-1] -= x.sum()                                      # exact: integers
+    raw._data[10] = x * 2.0 ** -27                        # exact scaling, ~uncorrelated
+    assert raw._data[10].sum() == 0.0
+    c = np.asarray(ChannelCorr.chennelscorr(raw, 10, 5, 5)).reshape(len(raw.ch_names), -1)
+    assert np.isfinite(c[10]).all() and (c[10] < 0.4).all()
+    assert np.isnan(c[3]).all()                           # the flat channel is still excluded
+
+
 @pytest.mark.parametrize("kind", ["flat", "noisy", "lowcorr"])
 def test_bad_channel_each_kind(kind):
     s = SyntheticEEG(32, duration=60, seed=4)

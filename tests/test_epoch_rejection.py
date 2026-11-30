@@ -43,6 +43,16 @@ def test_gfp_rejects_outliers():
         assert "gfp" in ep.artifacts.rejection_reasons[k]
 
 
+def test_gfp_all_epochs_already_bad_is_skipped():
+    """Bug (README example on unfiltered data): with every epoch already bad, the relative
+    GFP thresholds had no good epochs to come from and the criterion crashed (IndexError)."""
+    ep, _ = make(outliers=OUTLIERS)
+    ep.artifacts.BE[:] = True
+    flagged = quiet(step, ep, "define_bad_epochs_gfp", lim_gfp=2, keeppre=True)
+    assert not flagged.any() and be(ep).all()
+    quiet(step, ep, "define_bad_epochs", lim_gfp=2)  # the combined criteria run too
+
+
 def test_clean_epochs_mostly_kept():
     ep, _ = make(seed=3)
     quiet(step, ep, "define_bad_epochs", bad_data=1, bad_time=0, bad_channel=0.3, lim_dist=2, lim_gfp=2)
