@@ -94,13 +94,13 @@ Changes since v0.1.0:
 ```bash
 git clone https://github.com/neurokidslab/apice-py.git
 cd apice-py
-git switch feature/major-update
+git switch feature/architecture
 ```
 
 If your Git version does not support `git switch`, use:
 
 ```bash
-git checkout feature/major-update
+git checkout feature/architecture
 ```
 
 ### 2. Create and activate a Python environment (recommended)
