@@ -312,6 +312,10 @@ If you use APICE-Py in your research, please cite:
   margin) instead of the whole window.
 - Thresholds: mixture models giving per-sample artifact probabilities that can be combined
   across detectors.
+- Line noise: port ZapLine-plus (Klug & Kloosterman, 2022) to replace the current `ZapLine`
+  (fixed 30 s chunks, fixed frequency): automatic detection of the noise frequency, adaptive
+  chunks, per-chunk number of components, and the check that reduces cleaning when the
+  spectrum dips below the neighbouring frequencies (over-cleaning).
 - Detection methods for low-density recordings; reporting improvements.
 
 ---
