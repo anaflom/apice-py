@@ -63,7 +63,7 @@ Changes since v0.1.0:
 
 **Artifact correction**
 - Segment-wise spline splicing aligns each channel only at the boundaries where it was corrected (bug fix: the original shifted all good channels at every boundary); long corrected segments do not shift the data after them (`splice_max_gap`); optional `'trend'` and `'adaptive'` splicing.
-- Drift correction inside Target PCA and the segment-wise spline correction, set by a `baseline` entry in their configurations.
+- Drift correction inside Target PCA and the segment-wise spline correction, set by a `baseline` entry in their configurations (`l_freq` in Hz, or `"data"` to follow the data's high-pass); a warning when it differs from the data's high-pass.
 - Parallelised spline interpolation, with three modes: `'channels'`, `'segments'`, `'auto'`.
 - The differences from the original MATLAB APICE are listed in [pipeline docs §1.6](docs/pipeline.md#16-differences-from-the-original-apice-matlab).
 

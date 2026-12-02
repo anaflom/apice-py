@@ -13,6 +13,6 @@
     "save_corrected": true,
     "baseline": {
         "method": "highpass",
-        "l_freq": 0.1
+        "l_freq": "data"
     }
 }

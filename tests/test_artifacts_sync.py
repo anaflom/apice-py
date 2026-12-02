@@ -15,7 +15,7 @@ import pytest
 
 from apice import artifacts_sync as S
 from apice.steps import detect_artifacts, prepare, read_raw_apice, save_raw_apice
-from conftest import attach_artifacts, quiet, reference_step
+from conftest import attach_artifacts, quiet, reference_step, set_highpass
 from synthetic import SyntheticEEG
 
 SF = 250.0
@@ -352,6 +352,7 @@ def test_raw_steps_match_the_reference(tmp_path):
     s.add_motion("O1", onset=12.0, duration=1.2)
     s.add_motion("Cz", onset=20.0, duration=0.6)
     raw, _ = s.build()
+    set_highpass(raw, 0.1)  # drift correction follows the data's high-pass
     seg, ch = _cfgs()
 
     r = quiet(attach_artifacts, raw.copy())

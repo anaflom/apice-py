@@ -7,7 +7,7 @@ import numpy as np
 
 from apice.artifacts_correction import (SegmentSphericalSplineInterpolation, _modify_rej,
                                         _splice_segments)
-from conftest import attach_artifacts, quiet
+from conftest import attach_artifacts, quiet, set_highpass
 from synthetic import SyntheticEEG
 
 
@@ -49,7 +49,7 @@ def test_segment_spline_without_save_corrected_keeps_bct():
     s = SyntheticEEG(32, duration=20, seed=1)
     s.add_motion("C3", onset=8.0, duration=1.0, radius=0.0)
     raw, truth = s.build()
-    r = quiet(attach_artifacts, raw)
+    r = quiet(attach_artifacts, set_highpass(raw, 0.1))
     r.artifacts.BCT[:] = truth.mask
     quiet(r.artifacts.define_bcbt)
     before = np.asarray(r.artifacts.BCT).copy()

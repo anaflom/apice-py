@@ -215,7 +215,12 @@ def _correct(raw, artifacts, step, cls, cfg_name, cfg, incorporate, verbose):
     artifacts = prepare(raw, artifacts, incorporate=incorporate, verbose=verbose)
     cfg = get_cfg(cfg, cfg_name)
     entry = _record(artifacts, step, cfg)
-    return _with_artifacts(raw, artifacts, lambda r: cls(**cfg).correct(r), entry)
+    corr = cls(**cfg)
+    out = _with_artifacts(raw, artifacts, corr.correct, entry)
+    if isinstance(cfg.get('baseline'), dict):
+        # the drift-correction high-pass actually used (resolves l_freq='data')
+        entry.setdefault("stats", {})["drift_l_freq"] = getattr(corr, "drift_l_freq", None)
+    return out
 
 
 _DETECT_DOC = """{summary}

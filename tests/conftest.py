@@ -61,6 +61,16 @@ def quiet(func, *args, **kwargs):
         return func(*args, **kwargs)
 
 
+def set_highpass(inst, l_freq):
+    """Record a high-pass in ``inst.info['highpass']`` as if the data had been
+    filtered (as ``raw.filter`` does). The drift correction of the splicing
+    corrections follows it by default (``baseline l_freq='data'``), and fails on
+    unfiltered data (``info['highpass'] == 0``, as synthetic data have)."""
+    with inst.info._unlock():
+        inst.info["highpass"] = l_freq
+    return inst
+
+
 def attach_artifacts(inst, **params):
     """Copy of an MNE Raw / Epochs with its Artifacts attached as ``.artifacts``.
 

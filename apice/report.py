@@ -158,6 +158,15 @@ def overview_raw(raw, art, thresholds_mode=None):
     return _kv_table(rows)
 
 
+def _drift_label(baseline, stats):
+    """'0.1 Hz', or with l_freq='data' the frequency used: '0.5 Hz (from data)'."""
+    l_freq = baseline.get('l_freq')
+    if l_freq == 'data':
+        used = stats.get('drift_l_freq')
+        return f"{used:g} Hz (from data)" if used is not None else "from data"
+    return f"{l_freq} Hz"
+
+
 def history_table(art):
     """One row per step: what it did, duration, and the masks after it."""
     rows = []
@@ -168,7 +177,7 @@ def history_table(art):
         if cfg.get("thresholds"):
             extra.append(f"thresholds: {cfg['thresholds']}")
         if h["step"].startswith("correct") and isinstance(cfg.get("baseline"), dict):
-            extra.append(f"drift high-pass {cfg['baseline'].get('l_freq')} Hz")
+            extra.append(f"drift high-pass {_drift_label(cfg['baseline'], st)}")
         rows.append({"step": _step_label(h["step"]), "time (s)": h.get("seconds"),
                      "% bad data after": st.get("BCT_after"), "% bad times after": st.get("BT_after"),
                      "% corrected after": st.get("CCT_after"), "notes": "; ".join(extra)})
@@ -228,7 +237,7 @@ def corrections_table(art):
             "channels interpolated whole": ", ".join(interp) if interp else "",
             "% bad data before -> after": f"{st.get('BCT_before', np.nan):.2f} -> {st.get('BCT_after', np.nan):.2f}",
             "% bad data recovered": st.get("recovered_pct", 0.0),
-            "drift correction": (f"high-pass {base.get('l_freq')} Hz" if isinstance(base, dict)
+            "drift correction": (f"high-pass {_drift_label(base, st)}" if isinstance(base, dict)
                                  else ("none" if "baseline" in cfg else "")),
         })
     df = pd.DataFrame(rows)

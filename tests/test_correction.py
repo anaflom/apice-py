@@ -14,7 +14,7 @@ import numpy as np
 import pytest
 
 from apice.standard_conf import cfg_correction_spline_segments
-from conftest import attach_artifacts, quiet, step
+from conftest import attach_artifacts, quiet, set_highpass, step
 from synthetic import SyntheticEEG
 
 OFFSET = 200e-6  # >> sample-to-sample steps of the background
@@ -40,6 +40,7 @@ def _setup(placement, seed=0):
     raw, truth = s.build()
     corrupted = sorted({c for ev in truth.events for c in ev.channels})
     raw._data[corrupted] += OFFSET
+    set_highpass(raw, 0.1)  # drift correction l_freq='data' -> 0.1 Hz, as the former default
 
     r = quiet(attach_artifacts, raw)
     r.artifacts.BCT[:] = truth.mask
@@ -102,7 +103,7 @@ def test_spline_segments_no_edge_discontinuity(placement, method):
 
 def test_spline_segments_clean_data_untouched():
     raw, _ = SyntheticEEG(32, duration=10, seed=1).build()
-    r = quiet(attach_artifacts, raw)
+    r = quiet(attach_artifacts, set_highpass(raw, 0.1))
     before = r.get_data().copy()
     cfg = cfg_correction_spline_segments(parallelize_mode="channels")
     cfg["n_jobs"] = 1
@@ -143,17 +144,137 @@ def test_drift_correction_inside_the_spline_segment_correction():
     r_hp, *_ = _setup("between")
     cfg = cfg_correction_spline_segments(parallelize_mode="channels")
     cfg["n_jobs"] = 1
-    assert cfg["baseline"] == {"method": "highpass", "l_freq": 0.1}
+    assert cfg["baseline"] == {"method": "highpass", "l_freq": "data"}   # info['highpass'] = 0.1
     quiet(step, r, "correct_spline_segments", cfg=cfg)
     quiet(step, r_none, "correct_spline_segments", cfg=dict(cfg, baseline=None))
     quiet(Filter, r_none, l_freq=0.1, h_freq=None, n_jobs=1)          # former pipeline: filter after
     np.testing.assert_allclose(r.get_data(), r_none.get_data(), rtol=0, atol=1e-20)
     # nothing to correct: data untouched
     raw, _ = SyntheticEEG(32, duration=10, seed=1).build()
-    clean = quiet(attach_artifacts, raw)
+    clean = quiet(attach_artifacts, set_highpass(raw, 0.1))
     before = clean.get_data().copy()
     quiet(step, clean, "correct_spline_segments", cfg=cfg)
     np.testing.assert_array_equal(clean.get_data(), before)
     with pytest.raises(ValueError):
         from apice.artifacts_correction import SegmentSphericalSplineInterpolation
         SegmentSphericalSplineInterpolation(baseline={"method": "detrend"})
+
+
+@pytest.mark.parametrize("data_hp, drift_hp", [(0.5, 0.1), (0.1, 0.5)])
+def test_drift_correction_warns_when_filter_differs_from_data(data_hp, drift_hp):
+    """A drift correction at a frequency different from the data's high-pass
+    (raw.info['highpass']) warns, naming both values."""
+    import warnings
+    from apice.artifacts_correction import DriftCorrectionFilterWarning
+    r, *_ = _setup("between")
+    set_highpass(r, data_hp)
+    cfg = cfg_correction_spline_segments(parallelize_mode="channels",
+                                         baseline={"method": "highpass", "l_freq": drift_hp})
+    cfg["n_jobs"] = 1
+    with pytest.warns(DriftCorrectionFilterWarning) as rec:
+        quiet(step, r, "correct_spline_segments", cfg=cfg)
+    msg = str([w for w in rec if issubclass(w.category, DriftCorrectionFilterWarning)][0].message)
+    assert f"l_freq={drift_hp:g}" in msg and f"={data_hp:g} Hz" in msg
+    assert ("left in the data" in msg) == (drift_hp < data_hp)
+
+
+@pytest.mark.parametrize("data_hp", [0.5, 0.0])
+def test_drift_correction_no_warning_when_filter_matches_or_data_unfiltered(data_hp):
+    """No warning when the drift correction uses the data's high-pass, or when
+    the data are not high-pass filtered (info['highpass'] == 0)."""
+    import warnings
+    from apice.artifacts_correction import DriftCorrectionFilterWarning
+    r, *_ = _setup("between")
+    set_highpass(r, data_hp)
+    cfg = cfg_correction_spline_segments(parallelize_mode="channels",
+                                         baseline={"method": "highpass", "l_freq": 0.5})
+    cfg["n_jobs"] = 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DriftCorrectionFilterWarning)
+        quiet(step, r, "correct_spline_segments", cfg=cfg)
+    assert np.asarray(r.artifacts.CCT).any()  # something was corrected and filtered
+
+
+def test_drift_correction_no_warning_when_nothing_corrected():
+    import warnings
+    from apice.artifacts_correction import DriftCorrectionFilterWarning
+    raw, _ = SyntheticEEG(32, duration=10, seed=1).build()
+    r = quiet(attach_artifacts, raw)
+    set_highpass(r, 0.5)
+    cfg = cfg_correction_spline_segments(parallelize_mode="channels",
+                                         baseline={"method": "highpass", "l_freq": 0.1})
+    cfg["n_jobs"] = 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DriftCorrectionFilterWarning)
+        quiet(step, r, "correct_spline_segments", cfg=cfg)
+    assert not np.asarray(r.artifacts.CCT).any()
+
+
+def test_drift_correction_warning_target_pca():
+    """Same check in Target PCA (helper shared by both splicing corrections)."""
+    from apice.artifacts_correction import DriftCorrectionFilterWarning, _check_baseline_matches_data
+    with pytest.warns(DriftCorrectionFilterWarning, match="target PCA"):
+        assert _check_baseline_matches_data(0.1, 0.5, "target PCA")
+    import warnings
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DriftCorrectionFilterWarning)
+        assert not _check_baseline_matches_data(0.1, 0.1, "target PCA")
+        assert not _check_baseline_matches_data(0.1, 0.0, "target PCA")
+        assert not _check_baseline_matches_data(0.1, None, "target PCA")
+
+
+def test_drift_correction_l_freq_data_follows_data_highpass(capsys):
+    """baseline l_freq='data': the high-pass is raw.info['highpass'] (same
+    result as giving that frequency), printed clearly, recorded in the history
+    and shown in the report, without the mismatch warning."""
+    import warnings
+    from apice.artifacts_correction import DriftCorrectionFilterWarning
+    from apice import report as R
+    r_data, *_ = _setup("between")
+    r_num, *_ = _setup("between")
+    for r in (r_data, r_num):
+        set_highpass(r, 0.5)
+    cfg = cfg_correction_spline_segments(parallelize_mode="channels",
+                                         baseline={"method": "highpass", "l_freq": "data"})
+    cfg["n_jobs"] = 1
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", DriftCorrectionFilterWarning)
+        step(r_data, "correct_spline_segments", cfg=cfg)
+    out = capsys.readouterr().out
+    assert "HIGH-PASS 0.5 Hz" in out and "set automatically from the data's high-pass" in out
+    quiet(step, r_num, "correct_spline_segments",
+          cfg=dict(cfg, baseline={"method": "highpass", "l_freq": 0.5}))
+    np.testing.assert_allclose(r_data.get_data(), r_num.get_data(), rtol=0, atol=1e-20)
+    assert r_data.artifacts.history[-1]["stats"]["drift_l_freq"] == 0.5
+    assert R.corrections_table(r_data.artifacts)["drift correction"].iloc[-1] == "high-pass 0.5 Hz (from data)"
+
+
+@pytest.mark.parametrize("highpass", [0.0, float("nan"), -1.0, 1e6])
+def test_drift_correction_l_freq_data_invalid_highpass_raises(highpass):
+    """l_freq='data' with no valid data high-pass (0, NaN, negative, above
+    Nyquist): ValueError before any correction, advising to set baseline l_freq."""
+    r, *_ = _setup("between")
+    set_highpass(r, highpass)
+    before = r.get_data().copy()
+    cfg = cfg_correction_spline_segments(parallelize_mode="channels",
+                                         baseline={"method": "highpass", "l_freq": "data"})
+    cfg["n_jobs"] = 1
+    with pytest.raises(ValueError, match="Set the baseline l_freq"):
+        quiet(step, r, "correct_spline_segments", cfg=cfg)
+    np.testing.assert_array_equal(r.get_data(), before)
+
+
+def test_drift_correction_l_freq_data_target_pca_raises_on_unfiltered_data():
+    from apice.artifacts_correction import TargetPCA
+    r, *_ = _setup("between")
+    set_highpass(r, 0.0)
+    with pytest.raises(ValueError, match="not high-pass filtered"):
+        quiet(TargetPCA(baseline={"method": "highpass", "l_freq": "data"}).correct, r)
+
+
+@pytest.mark.parametrize("l_freq", ["Data", "auto", 0, -0.1, None, float("nan"), True, [0.1]])
+def test_check_baseline_rejects_invalid_l_freq(l_freq):
+    from apice.artifacts_correction import check_baseline
+    with pytest.raises(ValueError, match="'data'"):
+        check_baseline({"method": "highpass", "l_freq": l_freq})
+    assert check_baseline({"method": "highpass", "l_freq": "data"})["l_freq"] == "data"

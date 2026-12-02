@@ -1563,8 +1563,37 @@ def _interpolate_spline_segment_task(raw, raw_data_2d, segment_start, segment_en
 
 # %% CLASSES FOR ARTIFACTS CORRECTION
 
-DEFAULT_BASELINE = {'method': 'highpass', 'l_freq': 0.1}
+DEFAULT_BASELINE = {'method': 'highpass', 'l_freq': 'data'}
 BASELINE_METHODS = ('highpass',)
+BASELINE_L_FREQ_DATA = 'data'   # baseline l_freq: follow raw.info['highpass']
+
+
+class DriftCorrectionFilterWarning(RuntimeWarning):
+    """The drift correction of a splicing correction high-passes at a frequency
+    different from the high-pass already applied to the data
+    (``raw.info['highpass']``)."""
+
+
+def _check_baseline_matches_data(l_freq, data_highpass, label):
+    """Warn if the drift-correction high-pass ``l_freq`` differs from the
+    high-pass already applied to the data (``data_highpass``, from
+    ``raw.info['highpass']``). No warning when the data are not high-passed
+    (``data_highpass`` None or 0). Returns True if it warned."""
+    if data_highpass is None or not data_highpass > 0:
+        return False
+    if np.isclose(l_freq, data_highpass, rtol=1e-6, atol=0):
+        return False
+    if l_freq < data_highpass:
+        consequence = (f"the drifts the splicing introduces between {l_freq:g} and "
+                       f"{data_highpass:g} Hz are left in the data")
+    else:
+        consequence = (f"the whole recording is high-passed at {l_freq:g} Hz, more than "
+                       f"the data's {data_highpass:g} Hz")
+    warnings.warn(f"Drift correction after {label}: baseline high-pass l_freq={l_freq:g} Hz "
+                  f"differs from the data's high-pass (raw.info['highpass']={data_highpass:g} Hz); "
+                  f"{consequence}. Set the correction's baseline l_freq to {data_highpass:g} "
+                  f"to match the data.", DriftCorrectionFilterWarning, stacklevel=4)
+    return True
 
 
 def check_baseline(baseline):
@@ -1574,7 +1603,16 @@ def check_baseline(baseline):
     correct the drifts the splicing leaves, as part of the correction
     (architecture notes, section 5); continuous data only. ``None``: no drift correction.
     ``{'method': 'highpass', 'l_freq': f}``: high-pass filter at ``f`` Hz
-    (optional ``'n_jobs'``), the APICE default (0.1 Hz). Returns a copy.
+    (optional ``'n_jobs'``).
+    ``{'method': 'highpass', 'l_freq': 'data'}`` (default): high-pass at the
+    data's high-pass, ``raw.info['highpass']``, read when the correction runs
+    (printed); a ValueError before the correction if the data have no valid
+    high-pass (0, missing, not below Nyquist). Returns a copy.
+    ``l_freq`` should be the high-pass already applied to the data: a lower
+    one leaves the drifts the splicing introduces between the two
+    frequencies, a higher one filters the whole recording more than the data
+    were. At correction time a mismatch with ``raw.info['highpass']`` warns
+    (``DriftCorrectionFilterWarning``).
     """
     if baseline is None:
         return None
@@ -1584,9 +1622,37 @@ def check_baseline(baseline):
     if unknown:
         raise ValueError(f"unknown baseline keys {sorted(unknown)}")
     l_freq = baseline.get('l_freq')
-    if l_freq is None or not l_freq > 0:
-        raise ValueError(f"baseline 'highpass' needs l_freq > 0, got {l_freq!r}")
+    if isinstance(l_freq, str):
+        if l_freq != BASELINE_L_FREQ_DATA:
+            raise ValueError(f"baseline 'highpass' needs l_freq > 0 (Hz) or {BASELINE_L_FREQ_DATA!r}, "
+                             f"got {l_freq!r}")
+    elif not _is_valid_freq(l_freq):
+        raise ValueError(f"baseline 'highpass' needs l_freq > 0 (Hz) or {BASELINE_L_FREQ_DATA!r}, "
+                         f"got {l_freq!r}")
     return dict(baseline)
+
+
+def _is_valid_freq(f):
+    """A finite number > 0 (not a bool, not None)."""
+    return (f is not None and not isinstance(f, bool) and isinstance(f, (int, float, np.number))
+            and bool(np.isfinite(f)) and f > 0)
+
+
+def resolve_baseline_l_freq(l_freq, info, label='the correction'):
+    """High-pass frequency (Hz) of the drift correction: ``l_freq`` itself, or
+    with ``'data'`` the data's high-pass ``info['highpass']``, which must be a
+    finite frequency > 0 and below Nyquist (ValueError otherwise)."""
+    if l_freq != BASELINE_L_FREQ_DATA:
+        return l_freq
+    hp = info.get('highpass')
+    if not (_is_valid_freq(hp) and hp < info['sfreq'] / 2.0):
+        why = " (the data are not high-pass filtered)" if hp == 0 else " (not a valid high-pass frequency)"
+        raise ValueError(
+            f"Drift correction of {label}: baseline l_freq='data' takes the high-pass from "
+            f"raw.info['highpass'], but it is {hp!r}{why}. Set the baseline l_freq of the "
+            "correction to a frequency in Hz, e.g. {'method': 'highpass', 'l_freq': 0.1}, "
+            "or high-pass the data first, or set baseline to None for no drift correction.")
+    return float(hp)
 
 
 class ArtCorrection:
@@ -1637,12 +1703,28 @@ class ArtCorrection:
         self.interpolation_matrix = interpolation_matrix
         self.interpolated = np.sum(interpolation_matrix.flatten())/np.size(interpolation_matrix)
 
+    def _resolve_baseline(self, raw, label):
+        """Before the correction: resolve the drift-correction high-pass
+        (``l_freq='data'`` -> ``raw.info['highpass']``), so an invalid one fails
+        before any work. Sets ``self.drift_l_freq`` (Hz; None: no drift
+        correction, or epochs)."""
+        self.drift_l_freq = None
+        self._drift_from_data = False
+        baseline = self.params.get('baseline')
+        if not baseline or not isinstance(raw, mne.io.BaseRaw):
+            return
+        self._drift_from_data = baseline['l_freq'] == BASELINE_L_FREQ_DATA
+        self.drift_l_freq = resolve_baseline_l_freq(baseline['l_freq'], raw.info, label)
+
     def _apply_baseline(self, raw, interpolation_matrix, label):
         """Drift correction after the correction (``self.params['baseline']``),
-        only if something was corrected."""
+        only if something was corrected. Warns if its high-pass differs from
+        the data's (``raw.info['highpass']``, when > 0)."""
         baseline = self.params.get('baseline')
         if not baseline:
             return
+        if getattr(self, 'drift_l_freq', None) is None and isinstance(raw, mne.io.BaseRaw):
+            self._resolve_baseline(raw, label)
         if not isinstance(raw, mne.io.BaseRaw):
             # epochs: a high-pass on short epochs is not meaningful (and the
             # corrected epochs would not be the only ones filtered)
@@ -1653,8 +1735,16 @@ class ArtCorrection:
             return
         from apice.filter import Filter
         n_jobs = baseline.get('n_jobs', self.params.get('n_jobs', -1))
-        print(f"Drift correction after {label}: high-pass {baseline['l_freq']} Hz")
-        Filter(raw, l_freq=baseline['l_freq'], h_freq=None, n_jobs=n_jobs)
+        l_freq = self.drift_l_freq
+        if self._drift_from_data:
+            bar = '*' * 78
+            print(f"\n{bar}\n* Drift correction after {label}: HIGH-PASS {l_freq:g} Hz\n"
+                  f"* set automatically from the data's high-pass, raw.info['highpass'] = {l_freq:g} Hz\n"
+                  f"* (baseline l_freq='data')\n{bar}")
+        else:
+            _check_baseline_matches_data(l_freq, raw.info['highpass'], label)
+            print(f"Drift correction after {label}: high-pass {l_freq} Hz")
+        Filter(raw, l_freq=l_freq, h_freq=None, n_jobs=n_jobs)
 
     def _report_splice_stats(self, raw, stats, label):
         """Print the 'adaptive' splicing decisions and accumulate them in
@@ -1712,11 +1802,16 @@ class TargetPCA(ArtCorrection):
         their edges. None: no limit (see ``_splice_segments``).
     save_corrected : bool, default=True
         Whether to update correction masks in ``raw.artifacts``.
-    baseline : dict | None, default={'method': 'highpass', 'l_freq': 0.1}
+    baseline : dict | None, default={'method': 'highpass', 'l_freq': 'data'}
         Drift correction run after the correction and its splicing, on
         continuous data and only if something was corrected (see
         ``check_baseline``). ``'highpass'``:
         high-pass filter at ``l_freq`` Hz (``n_jobs`` optional). None: none.
+        Warns (``DriftCorrectionFilterWarning``) if the data are high-passed
+        (``raw.info['highpass']`` > 0) at a different frequency: set
+        ``l_freq`` to the data's high-pass. ``l_freq='data'`` (default): use
+        ``raw.info['highpass']`` (printed); ValueError before the correction
+        if it is 0 (data not high-pass filtered) or not a valid frequency.
     """
 
     def __init__(self, max_time=0.100, components_to_remove=None, variance_to_remove=0.98, mask_time=0.05,
@@ -1749,6 +1844,7 @@ class TargetPCA(ArtCorrection):
         """
             
         _print_header('Performing Target PCA per Electrode', separator="-")
+        self._resolve_baseline(raw, 'target PCA')
         
         # Steps pre interpolation
         self.steps_pre_interpolation()
@@ -2186,11 +2282,16 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
         Whether to print progress information.
     parallelize_mode : {'auto', 'channels', 'segments'}, default='auto'
         Parallelization strategy.
-    baseline : dict | None, default={'method': 'highpass', 'l_freq': 0.1}
+    baseline : dict | None, default={'method': 'highpass', 'l_freq': 'data'}
         Drift correction run after the correction and its splicing, on
         continuous data and only if something was corrected (see
         ``check_baseline``). ``'highpass'``:
         high-pass filter at ``l_freq`` Hz (``n_jobs`` optional). None: none.
+        Warns (``DriftCorrectionFilterWarning``) if the data are high-passed
+        (``raw.info['highpass']`` > 0) at a different frequency: set
+        ``l_freq`` to the data's high-pass. ``l_freq='data'`` (default): use
+        ``raw.info['highpass']`` (printed); ValueError before the correction
+        if it is 0 (data not high-pass filtered) or not a valid frequency.
     """
 
     def __init__(self, n_jobs=-1, p=0.5, p_neighbors=1, min_good_time=1.00, min_intertime=0.100, mask_time=0.100,
@@ -2231,6 +2332,7 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
         """
         
         _print_header('Performing Spherical Spline Interpolation per Segment', separator="-")
+        self._resolve_baseline(raw, 'spline segments')
 
         # Steps pre interpolation
         self.steps_pre_interpolation()

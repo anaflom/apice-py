@@ -879,7 +879,11 @@ def preprocess_apice_default(raw,
         Recorded reference channel(s), flat in the original reference: never
         marked bad nor interpolated while they are flat (see ``apice.reference``).
     l_freq : float, default=0.10
-        High-pass cutoff frequency in Hz.
+        High-pass cutoff frequency in Hz. The drift correction of Target PCA
+        and the segment-wise spline correction (default configurations:
+        ``l_freq='data'``) follows the data's high-pass, ``raw.info['highpass']``:
+        this frequency, or the higher one if the data were already high-passed
+        above it (printed).
     h_freq : float | None, default=40
         Low-pass cutoff frequency in Hz.
     l_freq_artifacts : float, default=None
@@ -895,11 +899,15 @@ def preprocess_apice_default(raw,
     cfg_glitches_detection : None | str | pathlib.Path | dict, default=None
         Configuration source for glitch detection.
     cfg_target_pca : None | str | pathlib.Path | dict, default=None
-        Configuration source for target-PCA correction.
+        Configuration source for target-PCA correction. Its drift correction
+        (``baseline``) follows the data's high-pass (``l_freq='data'``,
+        ``raw.info['highpass']``) unless the configuration sets ``baseline``;
+        a frequency in Hz different from the data's high-pass warns.
     cfg_artifacts_detection : None | str | pathlib.Path | dict, default=None
         Configuration source for artifact detection.
     cfg_spline_segments : None | str | pathlib.Path | dict, default=None
-        Configuration source for segment-wise spline correction.
+        Configuration source for segment-wise spline correction (drift
+        correction as for ``cfg_target_pca``).
     cfg_spline_channels : None | str | pathlib.Path | dict, default=None
         Configuration source for channel-wise spline correction.
     n_jobs : int, default=-1
@@ -988,10 +996,11 @@ def preprocess_apice_default(raw,
 
     # Drift correction after the splicing corrections (part of the correction,
     # its 'baseline' setting): with the default configurations, or ones without
-    # a 'baseline' entry, the high-pass at l_freq of this function, as before
+    # a 'baseline' entry, the data's high-pass ('data': raw.info['highpass'],
+    # i.e. l_freq of this function, or the higher one already applied)
     for key, cfg_corr in (('target_pca', cfg_target_pca), ('spline_segments', cfg_spline_segments)):
         if _baseline_from_l_freq[key] or 'baseline' not in cfg_corr:
-            cfg_corr['baseline'] = {'method': 'highpass', 'l_freq': l_freq, 'n_jobs': n_jobs}
+            cfg_corr['baseline'] = {'method': 'highpass', 'l_freq': 'data', 'n_jobs': n_jobs}
 
     # Saving anything requires an output directory
     _needs_output = {"save_data": save_data, "save_summary": save_summary, "save_cfg": save_cfg,

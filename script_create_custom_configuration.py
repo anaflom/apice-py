@@ -84,10 +84,10 @@ def main():
     #   shift the data after them (None: no limit).
     # - splice_undecidable / splice_step_k: only used by splice_method='adaptive'.
     # - baseline: drift correction after the correction and its splicing (continuous data only, only if
-    #   something was corrected): {'method': 'highpass', 'l_freq': 0.1} (default) or None (none).
-    #   Note: preprocess_apice_default / run_preprocessing use the baseline of a configuration given to them;
-    #   only when no configuration (or one without 'baseline') is given do they use their own l_freq.
-    BASELINE = {'method': 'highpass', 'l_freq': 0.1}
+    #   something was corrected): {'method': 'highpass', 'l_freq': 'data'} (default: the data's high-pass,
+    #   raw.info['highpass']; an error if the data are not high-pass filtered), a frequency in Hz
+    #   (warns if it differs from the data's high-pass), or None (none).
+    BASELINE = {'method': 'highpass', 'l_freq': 'data'}
     cfg_correction_target_pca(
         max_time=0.125,
         components_to_remove=None,
