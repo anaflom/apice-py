@@ -29,6 +29,7 @@ from apice.steps import read_raw_apice, save_raw_apice, save_epochs_apice
 from apice.report import add_preprocessing_summary, add_epochs_summary, plot_steps
 from apice.utils import (get_onset_and_duration, get_cfg)
 from apice.filter import (Filter, ZapLine)
+from apice.artifacts_correction import BASELINE_L_FREQ_DATA, resolve_baseline_l_freq
 from apice.ica import clean_ica
 
 
@@ -878,12 +879,16 @@ def preprocess_apice_default(raw,
     reference_channels : list[str] | str | None, default=None
         Recorded reference channel(s), flat in the original reference: never
         marked bad nor interpolated while they are flat (see ``apice.reference``).
-    l_freq : float, default=0.10
-        High-pass cutoff frequency in Hz. The drift correction of Target PCA
-        and the segment-wise spline correction (default configurations:
+    l_freq : float | None, default=0.10
+        High-pass cutoff frequency in Hz; None: no high-pass filter (e.g. the
+        data were high-passed before). The drift correction of Target PCA and
+        the segment-wise spline correction (default configurations:
         ``l_freq='data'``) follows the data's high-pass, ``raw.info['highpass']``:
         this frequency, or the higher one if the data were already high-passed
-        above it (printed).
+        above it (printed). With ``l_freq=None`` on data that are not
+        high-pass filtered (``info['highpass']`` 0), that drift correction has
+        no frequency: ValueError before any processing (set its ``baseline``
+        in the configuration, or high-pass the data).
     h_freq : float | None, default=40
         Low-pass cutoff frequency in Hz.
     l_freq_artifacts : float, default=None
@@ -967,11 +972,6 @@ def preprocess_apice_default(raw,
         raise ValueError("thresholds_after_correction must be 'reuse' or 'recompute', "
                          f"got {thresholds_after_correction!r}")
 
-    # Check the filter frequencies
-    if l_freq is None:
-        l_freq=0.1
-        print(f"Warning: High pass frequency not provided. Using default value: {l_freq} Hz")
-        
     if isinstance(reference_channels, str):
         reference_channels = [reference_channels]
     # check that reference channels are in raw
@@ -1001,6 +1001,14 @@ def preprocess_apice_default(raw,
     for key, cfg_corr in (('target_pca', cfg_target_pca), ('spline_segments', cfg_spline_segments)):
         if _baseline_from_l_freq[key] or 'baseline' not in cfg_corr:
             cfg_corr['baseline'] = {'method': 'highpass', 'l_freq': 'data', 'n_jobs': n_jobs}
+    # Without a high-pass here, a drift correction following the data's high-pass
+    # needs one already applied: fail now rather than after the detection
+    if l_freq is None:
+        for key, cfg_corr in (('target_pca', cfg_target_pca), ('spline_segments', cfg_spline_segments)):
+            b = cfg_corr.get('baseline')
+            if isinstance(b, dict) and b.get('l_freq') == BASELINE_L_FREQ_DATA:
+                resolve_baseline_l_freq(BASELINE_L_FREQ_DATA, raw.info,
+                                        label=f"{key} (preprocess_apice_default with l_freq=None)")
 
     # Saving anything requires an output directory
     _needs_output = {"save_data": save_data, "save_summary": save_summary, "save_cfg": save_cfg,

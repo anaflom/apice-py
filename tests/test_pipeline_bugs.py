@@ -74,3 +74,44 @@ def test_detections_of_the_stopping_loop_are_kept():
     quiet(run_algorithms, r, cfg=cfg.cfg)
     bct = np.asarray(r.artifacts.BCT, bool)
     assert bct[5, 1000:1010].all()
+
+
+_PIPE_KW = dict(create_report=False, save_log=False, save_summary=False, save_cfg=False,
+                save_data=False, save_report=False, h_freq=None, n_jobs=1)
+
+
+def test_default_pipeline_l_freq_none_unfiltered_data_raises_before_processing(tmp_path, monkeypatch):
+    """l_freq=None used to fall back to a 0.1 Hz high-pass. Now it means no high-pass;
+    on data never high-passed (info['highpass'] 0), the default drift correction
+    (baseline l_freq='data') has no frequency: ValueError before any processing."""
+    import apice.pipeline as P
+    raw, _ = SyntheticEEG(32, duration=10, seed=0).build()
+    assert raw.info["highpass"] == 0
+    called = []
+    monkeypatch.setattr(P, "Filter", lambda *a, **k: called.append(k))
+    with pytest.raises(ValueError, match="not high-pass filtered"):
+        quiet(P.preprocess_apice_default, raw, l_freq=None, output_dir=tmp_path, file_name="x", **_PIPE_KW)
+    assert called == []
+
+
+def test_default_pipeline_l_freq_none_does_not_high_pass(tmp_path, monkeypatch):
+    """l_freq=None on data already high-passed: no high-pass in the pipeline; the drift
+    correction follows the data's high-pass."""
+    import apice.pipeline as P
+    from conftest import set_highpass
+    raw, _ = SyntheticEEG(32, duration=10, seed=0).build()
+    set_highpass(raw, 0.5)
+    calls = []
+
+    def filter_spy(raw, **kw):
+        calls.append(kw)
+        return Filter(raw, **kw)
+    monkeypatch.setattr(P, "Filter", filter_spy)
+    hp = []
+    real_hp = Filter.high_pass
+    monkeypatch.setattr(Filter, "high_pass", staticmethod(
+        lambda raw, f_cutoff=0.1, n_jobs=-1: (hp.append(f_cutoff), real_hp(raw, f_cutoff, n_jobs))))
+    r, *_ = quiet(P.preprocess_apice_default, raw, l_freq=None, output_dir=tmp_path, file_name="x", **_PIPE_KW)
+    assert [c["l_freq"] for c in calls] == [None, None]    # high-pass step, low-pass step
+    assert set(hp) <= {0.5}                                 # only the drift corrections, at the data's 0.5 Hz
+    assert r.info["highpass"] == 0.5
