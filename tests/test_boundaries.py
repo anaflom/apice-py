@@ -1,5 +1,7 @@
 """Recording boundaries (apice.boundaries): normalisation to MNE's pair and segments."""
 
+import contextlib
+import io
 from datetime import datetime, timezone
 
 import numpy as np
@@ -466,3 +468,112 @@ def test_short_segment_not_computed():
     # a 1 s segment with a 1.5 s window (>= 50 %): computed with one 1 s window
     f = _features(AD.Power(time_window=1.5, time_window_step=0.5, verbose=False), raw, art)[0]
     assert not np.isnan(f).any()
+
+
+# ------------------------------------------------------------------ step 5: corrections per segment
+import apice.artifacts_correction as AC  # noqa: E402
+
+
+def test_segment_bounds():
+    from apice.artifacts_structure import ArtifactsRaw
+    raw, _ = _jump_raw()
+    art = ArtifactsRaw.from_raw(raw, verbose=False)
+    raw.artifacts = art
+    try:
+        np.testing.assert_array_equal(AC._segment_bounds(raw, raw.n_times), [[0, 7500], [7500, 15000]])
+        art.breaks = np.array([], int)
+        np.testing.assert_array_equal(AC._segment_bounds(raw, raw.n_times), [[0, 15000]])
+    finally:
+        del raw.artifacts
+
+
+def test_pca_segments_split_and_masked_within_parts():
+    bad = np.zeros(1000, int)
+    bad[490:510] = 1                                   # straddles the boundary at 500
+    it = np.ones(1000, bool)
+    across = AC._find_bad_segments_pca(bad, it, 1, 1000, mask=5, maxtime=100)
+    split = AC._find_bad_segments_pca(bad, it, 1, 1000, mask=5, maxtime=100,
+                                      bounds=[(0, 500), (500, 1000)])
+    assert np.asarray(across).tolist() == [[485, 515]]
+    assert np.asarray(split).tolist() == [[485, 500], [500, 515]]
+
+
+def test_modify_rej_blocks_restart_at_boundary():
+    rej = np.zeros((2, 450), int)
+    rej[0, 230:260] = 1                                # 30 samples in part 2, block [230, 330)
+    out = AC._modify_rej(rej, segment_samples=100, max_samples=20, bounds=[(0, 230), (230, 450)])
+    assert out[0, 230:330].all() and not out[0, :230].any() and not out[0, 330:].any()
+    # a run straddling the boundary is judged per part: 15 + 15 samples, both below the limit
+    rej = np.zeros((1, 450), int)
+    rej[0, 215:245] = 1
+    out = AC._modify_rej(rej, segment_samples=100, max_samples=20, bounds=[(0, 230), (230, 450)])
+    assert not out.any()
+    assert AC._modify_rej(rej, segment_samples=100, max_samples=20)[0, 200:300].all()
+
+
+def test_find_segments_change_cuts_at_boundary():
+    rej = np.zeros((2, 100), int)
+    rej[0, 40:60] = 1
+    assert AC._find_segments_change(rej).tolist() == [[0, 40], [40, 60], [60, 100]]
+    assert AC._find_segments_change(rej, [50]).tolist() == [[0, 40], [40, 50], [50, 60], [60, 100]]
+
+
+def _pca_with_artifact_before_boundary(with_breaks):
+    from apice.artifacts_structure import ArtifactsRaw
+    raw, _ = _jump_raw()
+    b = 7500
+    rng = np.random.default_rng(1)
+    raw._data[:, b - 30:b - 10] += rng.normal(0, 1, (raw.info["nchan"], 1)) * 200e-6
+    orig = raw.get_data().copy()
+    art = ArtifactsRaw.from_raw(raw, verbose=False)
+    if not with_breaks:
+        art.breaks = np.array([], int)
+    art.BCT[:, b - 30:b - 10] = True
+    with contextlib.redirect_stdout(io.StringIO()):
+        art.define_bcbt()
+    raw.artifacts = art
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            data, interp = AC.TargetPCA.apply_target_PCA(raw, max_time=0.2, mask_time=0.05)
+    finally:
+        del raw.artifacts
+    return orig, data, interp, b
+
+
+def test_target_pca_does_not_cross_boundary():
+    orig, data, interp, b = _pca_with_artifact_before_boundary(True)
+    assert interp[:, b - 30:b - 10].all()
+    assert not interp[:, b:].any()                       # mask clipped at the boundary
+    np.testing.assert_allclose(data[:, b:], orig[:, b:], rtol=0, atol=1e-15)   # no splice offset carried over
+    assert np.abs(data[:, b - 30:b - 10] - orig[:, b - 30:b - 10]).max() > 50e-6
+    # without boundaries the mask and the splicing reach into the second part
+    orig, data, interp, b = _pca_with_artifact_before_boundary(False)
+    assert interp[:, b:].any()
+    assert np.abs(data[:, b:] - orig[:, b:]).max() > 1e-6
+
+
+def test_segment_spline_intervals_do_not_cross_boundary(monkeypatch):
+    import sys
+    sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
+    from synthetic import SyntheticEEG
+    from conftest import attach_artifacts, quiet
+    s = SyntheticEEG(32, duration=20, seed=1)
+    raw, _ = s.build()
+    b = int(10 * raw.info["sfreq"])
+    _add(raw, [10.0], ["boundary"])
+    normalize_boundaries(raw, verbose=False)
+    r = quiet(attach_artifacts, raw)
+    np.testing.assert_array_equal(r.artifacts.breaks, [b])
+    ch = r.ch_names.index("C3")
+    r.artifacts.BCT[ch, b - 60:b + 60] = True
+    quiet(r.artifacts.define_bcbt)
+    seen = []
+    real = AC._interpolate_spline_segment_task
+
+    def spy(raw_, data2d, start, end, *a, **k):
+        seen.append((start, end))
+        return real(raw_, data2d, start, end, *a, **k)
+    monkeypatch.setattr(AC, "_interpolate_spline_segment_task", spy)
+    quiet(AC.SegmentSphericalSplineInterpolation(baseline=None, parallelize_mode="channels").correct, r)
+    assert seen and all(e <= b or st >= b for st, e in seen), seen
+    assert any(e == b for st, e in seen) and any(st == b for st, e in seen)

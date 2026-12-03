@@ -216,6 +216,13 @@ variance jump at the join and known artifacts near it.
    - Tests: no spliced offset propagates across the join; corrected data
      on each side equal the correction of that part alone, up to the pooled
      statistics.
+   - *(Done: `_segment_bounds(raw, n)` gives the parts from
+     `raw.artifacts.breaks`. Target PCA searches bad runs per part (masking
+     clipped) and splices with the parts as `epoch_if`; normalisation and
+     the PCA stay pooled. Segment spline: `_modify_rej` blocks restart at
+     each part and runs are judged per part, `_find_segments_change` cuts
+     at boundaries, splicing uses the parts. Drift correction goes through
+     `Filter`, so per part with edge padding.)*
 6. **Epochs:** drop boundary-crossing epochs.
    - Test: an epoch over the join is dropped and logged.
 7. **Pipeline:** `boundaries="auto"` default, docs (`docs/pipeline.md`,

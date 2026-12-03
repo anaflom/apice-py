@@ -65,6 +65,20 @@ LEGACY_METHOD1_WARNING = (
     "Use splice_method=1.")
 
 
+def _segment_bounds(raw, n_samples):
+    """``[start, stop)`` of the parts between recording boundaries.
+
+    For continuous data, the parts delimited by ``raw.artifacts.breaks``
+    (``apice.boundaries``); ``[[0, n_samples]]`` without boundaries. The parts
+    cover every sample, so corrections confined to them never cross a
+    boundary.
+    """
+    breaks = getattr(getattr(raw, 'artifacts', None), 'breaks', None)
+    cuts = [] if breaks is None else sorted({int(b) for b in np.ravel(breaks) if 0 < b < n_samples})
+    edges = [0, *cuts, int(n_samples)]
+    return np.array([[a, b] for a, b in zip(edges[:-1], edges[1:])], dtype=int)
+
+
 def _max_gap_samples(seconds, sfreq):
     """``splice_max_gap`` in samples (None: no limit)."""
     return None if seconds is None else int(round(float(seconds) * sfreq))
@@ -896,7 +910,7 @@ def _splice_segments1_legacy_buggy(data, bad_if, epoch_if, bct=None, bt=None, bc
     return dN
 
 # %% FUNCTIONS FOR PCA CORRECTION
-def _find_bad_segments_pca(bad_data, intertime, n_epochs, n_samples, mask, maxtime):
+def _find_bad_segments_pca(bad_data, intertime, n_epochs, n_samples, mask, maxtime, bounds=None):
     """Find artifact segments eligible for target PCA correction.
 
     Parameters
@@ -913,6 +927,10 @@ def _find_bad_segments_pca(bad_data, intertime, n_epochs, n_samples, mask, maxti
         Mask radius in samples.
     maxtime : int | float
         Maximum allowed segment length in samples.
+    bounds : array-like of (start, stop) | None, default=None
+        Parts searched separately (continuous data: the parts between
+        recording boundaries), so masking and runs never cross them. None:
+        each epoch.
 
     Returns
     -------
@@ -920,11 +938,14 @@ def _find_bad_segments_pca(bad_data, intertime, n_epochs, n_samples, mask, maxti
         Segment boundaries (start/end) in flattened sample indexing.
     """
 
+    if bounds is None:
+        bounds = [(ep * n_samples, (ep + 1) * n_samples) for ep in range(n_epochs)]
     bad_if = []
-    for ep in np.arange(n_epochs):
-        
-        temp1 = bad_data[ep * n_samples: (ep + 1) * n_samples]==1
-        temp2 = intertime[ep * n_samples: (ep + 1) * n_samples]
+    for s0, s1 in bounds:
+        s0, s1 = int(s0), int(s1)
+
+        temp1 = bad_data[s0:s1]==1
+        temp2 = intertime[s0:s1]
         to_interpolate = np.logical_and(temp1==1, temp2==1)
 
         # mask
@@ -944,7 +965,7 @@ def _find_bad_segments_pca(bad_data, intertime, n_epochs, n_samples, mask, maxti
                 
             if np.shape(badif_ep)[0]>0:
                 # Go to total samples
-                badif_ep = badif_ep + ep * n_samples
+                badif_ep = badif_ep + s0
                 # append
                 bad_if.append(badif_ep)
     
@@ -1400,7 +1421,8 @@ def _build_interpolation_matrix_spline(raw, min_good_time, min_intertime, mask_t
     segment_samples = int(np.round(min_segment_time*raw.info['sfreq']))
     max_samples = int(np.round(mask_time/2*raw.info['sfreq']))
     if len(raw_int._data.shape)==2:
-        raw_int.artifacts.BCT = _modify_rej(raw_int.artifacts.BCT, segment_samples, max_samples)
+        raw_int.artifacts.BCT = _modify_rej(raw_int.artifacts.BCT, segment_samples, max_samples,
+                                            bounds=_segment_bounds(raw, n_samples))
     elif len(raw_int._data.shape)==3:
         for iep in range(n_epochs):
             raw_int.artifacts.BCT[iep,:,:] = _modify_rej(raw_int.artifacts.BCT[iep,:,:], segment_samples, max_samples)
@@ -1421,7 +1443,7 @@ def _build_interpolation_matrix_spline(raw, min_good_time, min_intertime, mask_t
     return raw_int.artifacts.BCT
     
 
-def _modify_rej(rej, segment_samples, max_samples):
+def _modify_rej(rej, segment_samples, max_samples, bounds=None):
     """Regularize rejection mask within fixed-length segments.
 
     Parameters
@@ -1433,6 +1455,10 @@ def _modify_rej(rej, segment_samples, max_samples):
     max_samples : int
         Maximum rejected samples per segment before marking the full segment
         as rejected for that channel.
+    bounds : array-like of (start, stop) | None, default=None
+        Parts between recording boundaries: blocks start at each part's start
+        and stop at its end, and runs are not joined across parts. None: one
+        part.
 
     Returns
     -------
@@ -1448,7 +1474,10 @@ def _modify_rej(rej, segment_samples, max_samples):
     # define segments (the last one may be shorter). Same segments as before,
     # but also valid when the data are shorter than one segment.
     segment_samples = max(1, int(segment_samples))
-    seg = np.arange(0, n_samples, segment_samples)
+    if bounds is None:
+        bounds = [(0, n_samples)]
+    blocks = [(int(b0), min(int(b0) + segment_samples, int(p1)))
+              for p0, p1 in bounds for b0 in range(int(p0), int(p1), segment_samples)]
 
     # a block is also taken for a channel when it overlaps a bad run of that
     # channel longer than max_samples: otherwise an artifact long enough to be
@@ -1457,20 +1486,21 @@ def _modify_rej(rej, segment_samples, max_samples):
     rej_b = np.asarray(rej, dtype=bool)
     long_run = np.zeros(rej_b.shape, dtype=bool)
     for ch in range(rej_b.shape[0]):
-        for a, b in _true_runs(rej_b[ch]):
-            if b - a > max_samples:
-                long_run[ch, a:b] = True
+        for p0, p1 in bounds:
+            for a, b in _true_runs(rej_b[ch, int(p0):int(p1)]):
+                if b - a > max_samples:
+                    long_run[ch, int(p0) + a:int(p0) + b] = True
 
     # iterate over segments
-    for segi in seg:
-        m = rej[:,segi:segi+segment_samples]
+    for b0, b1 in blocks:
+        m = rej[:, b0:b1]
         nreji = np.sum(m,axis=1)
-        idx_ch_rej = (nreji>max_samples) | np.any(long_run[:, segi:segi+segment_samples], axis=1)
-        rej_out[idx_ch_rej, segi:segi+segment_samples] = 1
+        idx_ch_rej = (nreji>max_samples) | np.any(long_run[:, b0:b1], axis=1)
+        rej_out[idx_ch_rej, b0:b1] = 1
 
     return rej_out
 
-def _find_segments_interpolation_spline(rej, bad_channels):
+def _find_segments_interpolation_spline(rej, bad_channels, breaks=None):
     """Find contiguous interpolation segments and involved channels.
 
     Parameters
@@ -1479,6 +1509,8 @@ def _find_segments_interpolation_spline(rej, bad_channels):
         Rejection matrix (channels x samples).
     bad_channels : numpy.ndarray
         Boolean mask of channels excluded from interpolation.
+    breaks : array-like of int | None, default=None
+        Recording boundaries (sample indices): segments are also cut there.
 
     Returns
     -------
@@ -1492,7 +1524,7 @@ def _find_segments_interpolation_spline(rej, bad_channels):
     rej[bad_channels,:] = 0
     
     # find segments where changes happend
-    bad_if = _find_segments_change(rej)
+    bad_if = _find_segments_change(rej, breaks)
     n_segm = np.shape(bad_if)[0]
     
     # keep the segments with something to interpolate
@@ -1509,25 +1541,28 @@ def _find_segments_interpolation_spline(rej, bad_channels):
      
     return bad_if, cha_interpolate
 
-def _find_segments_change(rej):
+def _find_segments_change(rej, breaks=None):
     """Compute segment boundaries where rejection pattern changes.
 
     Parameters
     ----------
     rej : numpy.ndarray
         Rejection matrix (channels x samples).
+    breaks : array-like of int | None, default=None
+        Recording boundaries (sample indices): segments are also cut there.
 
     Returns
     -------
     bad_if : numpy.ndarray
         Segment boundaries (start/end indices).
     """
-    
-    # Identify the changes in the number of bad channels
+
+    # Identifythe changes in the number of bad channels
     n_samples = np.shape(rej)[1]
     change_channel = np.where(np.any(np.diff(rej, axis=1), axis=0))[0]
-    seg_i = np.unique(np.hstack([change_channel + 1, 0]))
-    seg_f = np.unique(np.hstack([change_channel + 1, n_samples]))
+    cuts = [] if breaks is None else [int(b) for b in np.ravel(breaks) if 0 < b < n_samples]
+    seg_i = np.unique(np.hstack([change_channel + 1, cuts, 0]).astype(int))
+    seg_f = np.unique(np.hstack([change_channel + 1, cuts, n_samples]).astype(int))
     bad_if = np.asarray([seg_i.T, seg_f.T]).T
     
     return bad_if
@@ -1991,6 +2026,14 @@ class TargetPCA(ArtCorrection):
         # initialize rejection matrix
         interpolation_matrix = np.full((n_electrodes, n_samples*n_epochs), False)
 
+        # continuous data: the parts between recording boundaries are
+        # corrected separately (segments and splicing never cross a boundary)
+        if len(np.shape(raw._data))==2:
+            bounds = _segment_bounds(raw, n_samples)
+        else:
+            epoch_i = np.arange(0, n_samples*n_epochs, n_samples)
+            bounds = np.c_[epoch_i, epoch_i + n_samples]
+
         # normalize the data so all electrodes have equal variance
         norm_electrodes = np.full((n_electrodes, 1), np.nan)
         for el in np.arange(n_electrodes):
@@ -2019,8 +2062,8 @@ class TargetPCA(ArtCorrection):
                 # Find the segments to interpolate
                 bad_if = _find_bad_segments_pca(BCT[el, :], IT, n_epochs, n_samples,
                                                 mask_time * raw.info['sfreq'],
-                                                max_time * raw.info['sfreq']
-                                                )
+                                                max_time * raw.info['sfreq'],
+                                                bounds=bounds)
     
                 if np.size(bad_if) > 0:
     
@@ -2037,9 +2080,7 @@ class TargetPCA(ArtCorrection):
     
                     # Splice the segments of data together
                     if splice_method:
-                        epoch_i = np.arange(0, n_samples*n_epochs, n_samples)
-                        epoch_f = epoch_i+n_samples
-                        epoch_if = np.concatenate((epoch_i[:,np.newaxis], epoch_f[:,np.newaxis]), axis=1)
+                        epoch_if = bounds
                         # BCT of this channel (bad times included) tells the
                         # trend method which samples are not good; corrected
                         # samples are taken from bad_if
@@ -2396,7 +2437,9 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
                 bct_to_interpolate_ep = np.squeeze(bct_to_interpolate[ep,:,:])
                 
             # Identify the segments and channels to interpolate
-            badIntervals_ep, chaInterpolate_ep = _find_segments_interpolation_spline(bct_to_interpolate_ep, badChannelsPerEpoch)
+            breaks_ep = getattr(raw.artifacts, 'breaks', None) if len(np.shape(raw._data))==2 else None
+            badIntervals_ep, chaInterpolate_ep = _find_segments_interpolation_spline(
+                bct_to_interpolate_ep, badChannelsPerEpoch, breaks=breaks_ep)
             for segmentIndex in np.arange(np.shape(badIntervals_ep)[0]):
                 allBadChannels_ep = chaInterpolate_ep[segmentIndex] | badChannelsPerEpoch
                 # Transform to indexes across epochs
@@ -2539,7 +2582,11 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
             bad_if = np.asarray([segments_i, segments_f], dtype=int).T
             if np.size(bad_if)>0:
                 d_i = np.squeeze(interpolatedData[ep,:,:])
-                epoch_if = np.asarray([0, n_samples])
+                # continuous data: splice within the parts between boundaries
+                if len(np.shape(raw._data))==2:
+                    epoch_if = _segment_bounds(raw, n_samples)
+                else:
+                    epoch_if = np.asarray([0, n_samples])
                 # copies: np.squeeze and basic indexing return views, so the
                 # line below used to clear raw.artifacts.BCT itself
                 if len(np.shape(raw._data))==2:
