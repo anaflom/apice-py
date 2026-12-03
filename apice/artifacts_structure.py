@@ -862,6 +862,17 @@ class ArtifactsRaw(Artifacts):
         from apice.artifacts_sync import align
         return align(self, raw, verbose=verbose)
 
+    def segments(self, raw):
+        """Continuous segments of ``raw`` between boundaries, ``(n_seg, 2)``
+        ``[start, stop)`` sample indices of the masks' time axis. Derived from
+        the annotations each time (see ``apice.boundaries.get_segments``)."""
+        from apice.boundaries import get_segments
+        if raw.n_times != self.n_samples or int(raw.first_samp) != self.first_samp:
+            from apice.artifacts_sync import AlignmentError
+            raise AlignmentError("raw and the artifact masks cover different samples; "
+                                 "call align_to(raw) first")
+        return get_segments(raw)
+
     def export_to(self, raw):
         """Write BC to ``raw.info['bads']`` and BT to ``BAD_apice`` annotations."""
         from apice.artifacts_sync import export
