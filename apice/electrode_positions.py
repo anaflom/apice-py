@@ -173,6 +173,19 @@ def get_fitting_dig(info, dig_kinds="auto", exclude_frontal=True, verbose=None):
     hsp = [p["r"] for p in dig]
     del dig
 
+    # drop points with non-finite coordinates (e.g. NaN positions left in
+    # info['dig'] by channels without a location, such as EOG/ECG channels
+    # read from EEGLAB files and then dropped with ``pick``); a single NaN
+    # point makes the sphere fit degenerate (radius 0, origin far away)
+    finite = [np.all(np.isfinite(p)) for p in hsp]
+    n_bad = len(hsp) - int(np.sum(finite))
+    if n_bad:
+        logger.info(
+            f"Ignoring {n_bad} digitization point{_pl(n_bad)} with non-finite "
+            "coordinates for the head-sphere fit"
+        )
+        hsp = [p for p, ok in zip(hsp, finite) if ok]
+
     # exclude some frontal points (nose etc.)
     if exclude_frontal:
         hsp = [p for p in hsp if not (p[2] < -1e-6 and p[1] > 1e-6)]
@@ -213,6 +226,7 @@ def _fit_sphere_to_headshape(info, dig_kinds, verbose=None):
     """
     hsp = get_fitting_dig(info, dig_kinds)
     radius, origin_head = _fit_sphere(np.array(hsp), disp=False)
+    _check_sphere_fit(radius, origin_head, n_points=len(hsp))
     # compute origin in device coordinates
     dev_head_t = info["dev_head_t"]
     if dev_head_t is None:
@@ -239,6 +253,31 @@ def _fit_sphere_to_headshape(info, dig_kinds, verbose=None):
         + f"{o_d[0]:0.1f} {o_d[1]:0.1f} {o_d[2]:0.1f} mm"
     ) """
     return radius, origin_head, origin_device
+
+def _check_sphere_fit(radius, origin, n_points=None):
+    """Raise if a head-sphere fit is degenerate.
+
+    A degenerate fit (non-finite or non-positive radius, or non-finite
+    origin) would otherwise be used silently as the origin of the
+    spherical-spline interpolation, giving wrong interpolated channels.
+
+    Raises
+    ------
+    RuntimeError
+        If the radius is not finite and positive, or the origin is not finite.
+    """
+    radius = np.asarray(radius, float)
+    origin = np.asarray(origin, float)
+    if radius.size == 1 and np.isfinite(radius) and radius > 0 and np.all(np.isfinite(origin)):
+        return
+    pts = "" if n_points is None else f" from {n_points} digitization points"
+    raise RuntimeError(
+        f"Head-sphere fit{pts} is degenerate (radius={radius}, "
+        f"origin={origin}, in m); refusing to use it as the interpolation "
+        "origin. Check info['dig'] / the montage for invalid or duplicated "
+        "electrode positions."
+    )
+
 
 def _fit_sphere(points, disp="auto"):
     """Fit a sphere to 3D points using constrained optimization.
