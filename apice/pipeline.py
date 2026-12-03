@@ -29,6 +29,7 @@ from apice.steps import read_raw_apice, save_raw_apice, save_epochs_apice
 from apice.report import add_preprocessing_summary, add_epochs_summary, plot_steps
 from apice.utils import (get_onset_and_duration, get_cfg)
 from apice.filter import (Filter, ZapLine)
+from apice.boundaries import normalize_boundaries, resample_by_segment, resolve_patterns
 from apice.artifacts_correction import BASELINE_L_FREQ_DATA, resolve_baseline_l_freq
 from apice.ica import clean_ica
 
@@ -556,6 +557,7 @@ def preprocess_initial_steps(raw,
                           l_freq=0.10,
                           h_freq=40,
                           line_noise_freq=None,
+                          boundaries='auto',
                           n_jobs=-1,
                           create_report=False,
                           save_report=False,
@@ -598,6 +600,12 @@ def preprocess_initial_steps(raw,
         Low-pass cutoff frequency in Hz.
     line_noise_freq : float | None, default=None
         Line noise frequency to be removed.
+    boundaries : 'auto' | sequence of str | None, default='auto'
+        Annotation descriptions marking recording boundaries (fnmatch
+        patterns, case insensitive), converted first to MNE's ``BAD boundary``
+        + ``EDGE boundary`` pair: 'auto' uses ``apice.boundaries.BOUNDARY_PATTERNS``,
+        None converts nothing. Filtering, ZapLine and resampling then run
+        separately on each segment between boundaries.
     n_jobs : int, default=-1
         Number of parallel jobs for compute-intensive steps.
     create_report : bool, default=False
@@ -697,6 +705,9 @@ def preprocess_initial_steps(raw,
         print("raw.info['meas_date'] is None. Setting it to the current date and time.")
         raw.set_meas_date(datetime.now(tz=timezone.utc))
 
+    # BOUNDARIES (apice.boundaries) ------------------------------------------------------------------------------------
+    normalize_boundaries(raw, patterns=resolve_patterns(boundaries))
+
     # STIM CHANNELS TO ANNOTATIONS ------------------------------------------------------------------------------------------
     if stim_channels_to_annotations and "stim" in np.unique(raw.get_channel_types()):
         convert_stim_channels_to_annotations(raw)
@@ -722,7 +733,7 @@ def preprocess_initial_steps(raw,
 
     # RESAMPLE -----------------------------------------------------------------------------------------------
     if resample_freq is not None:
-        raw = raw.resample(resample_freq)
+        raw = resample_by_segment(raw, resample_freq)
 
     # SET THE MONTAGE -----------------------------------------------------------------------------------------------
     if montage is not None:
@@ -804,6 +815,7 @@ def preprocess_initial_steps(raw,
             "crop_from_beginning": crop_from_beginning,
             "crop_from_end": crop_from_end,
             "resample_freq": resample_freq,
+            "boundaries": list(resolve_patterns(boundaries)),
             "stim_channels_to_annotations": stim_channels_to_annotations,
             "montage": montage if not isinstance(montage, mne.channels.DigMontage) else "custom_dig_montage",
             "head_size": head_size,
@@ -840,6 +852,7 @@ def preprocess_apice_default(raw,
                              l_freq_artifacts=None,
                              h_freq_artifacts=None,
                              line_noise_freq=None,
+                             boundaries='auto',
                              cfg_define_bcbt_raw=None,
                              cfg_bad_channels_detection=None,
                              cfg_glitches_detection=None,
@@ -897,6 +910,10 @@ def preprocess_apice_default(raw,
         Low-pass cutoff frequency used for artifact detection.
     line_noise_freq : float | None, default=None
         Line noise frequency to be removed.
+    boundaries : 'auto' | sequence of str | None, default='auto'
+        Annotation descriptions marking recording boundaries, converted first
+        to MNE's boundary pair (see ``preprocess_initial_steps``). Filtering
+        and ZapLine run separately on each segment between boundaries.
     cfg_define_bcbt_raw : None | str | pathlib.Path | dict, default=None
         Configuration source for deriving BC/BT masks from raw BCT masks.
     cfg_bad_channels_detection : None | str | pathlib.Path | dict, default=None
@@ -1055,6 +1072,9 @@ def preprocess_apice_default(raw,
 
     # Start logging (only when this function owns it)
     if _owns_logger: logger.redirect_stdout_to_file(restore=True)
+
+    # BOUNDARIES (apice.boundaries) ------------------------------------------------------------------------------------
+    normalize_boundaries(raw, patterns=resolve_patterns(boundaries))
 
     # FILTER -----------------------------------------------------------------------------------------------
     

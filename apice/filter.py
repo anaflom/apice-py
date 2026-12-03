@@ -10,6 +10,8 @@ import matplotlib.pyplot as plt
 from scipy import linalg, signal
 from joblib import Parallel, delayed
 
+from apice.boundaries import SEGMENT_SKIP, get_segments
+
 # %% CLASSES
 class Filter:
     """Apply low-pass and high-pass filters to MNE raw data.
@@ -32,7 +34,7 @@ class Filter:
     None
         Filtering is applied in place to ``raw`` during initialization.
     """
-    def __init__(self, raw, h_freq=40.0, l_freq=0.1, n_jobs=-1):
+    def __init__(self, raw, h_freq=40.0, l_freq=0.1, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP):
         """Initialize filtering and apply configured filters in place.
 
         Parameters
@@ -45,6 +47,12 @@ class Filter:
             High-pass cutoff frequency in Hz.
         n_jobs : int, default=-1
             Number of parallel jobs used by MNE.
+        skip_by_annotation : tuple of str, default=('edge', 'bad_acq_skip')
+            Passed to ``raw.filter``: each segment between boundaries
+            (``EDGE boundary``) is filtered separately and ``BAD_ACQ_SKIP``
+            spans are left out (``apice.boundaries``). EEGLAB-style
+            ``boundary`` annotations count only after
+            ``apice.boundaries.normalize_boundaries``.
 
         Returns
         -------
@@ -59,12 +67,12 @@ class Filter:
                   f"frequency ({nyquist} Hz); low-pass filter skipped.")
             h_freq = None
         if h_freq:
-            self.low_pass(raw, f_cutoff=h_freq, n_jobs=n_jobs)
+            self.low_pass(raw, f_cutoff=h_freq, n_jobs=n_jobs, skip_by_annotation=skip_by_annotation)
         if l_freq:
-            self.high_pass(raw, f_cutoff=l_freq, n_jobs=n_jobs)
+            self.high_pass(raw, f_cutoff=l_freq, n_jobs=n_jobs, skip_by_annotation=skip_by_annotation)
 
     @staticmethod
-    def high_pass(raw, f_cutoff=0.1, n_jobs=-1):
+    def high_pass(raw, f_cutoff=0.1, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP):
         """Apply a high-pass FIR filter to raw data in place.
 
         Parameters
@@ -82,11 +90,12 @@ class Filter:
             The operation mutates ``raw``.
         """
 
-        raw.load_data().filter(l_freq=f_cutoff, h_freq=None, n_jobs=n_jobs)
+        raw.load_data().filter(l_freq=f_cutoff, h_freq=None, n_jobs=n_jobs,
+                               skip_by_annotation=list(skip_by_annotation))
         return
 
     @staticmethod
-    def low_pass(raw, f_cutoff=40.0, n_jobs=-1):
+    def low_pass(raw, f_cutoff=40.0, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP):
         """Apply a low-pass FIR filter to raw data in place.
 
         Parameters
@@ -104,7 +113,8 @@ class Filter:
             The operation mutates ``raw``.
         """
 
-        raw.load_data().filter(l_freq=None, h_freq=f_cutoff, n_jobs=n_jobs)
+        raw.load_data().filter(l_freq=None, h_freq=f_cutoff, n_jobs=n_jobs,
+                               skip_by_annotation=list(skip_by_annotation))
         return
 
 
@@ -141,8 +151,12 @@ class ZapLine:
         
         current_data = data.copy()
         chunk_size = int(self.chunk_duration * sfreq)
-        bounds = self._chunk_bounds(data.shape[0], chunk_size)
-        
+        # chunks never cross a boundary (apice.boundaries); segments shorter
+        # than 1 s (and BAD_ACQ_SKIP spans) are left unchanged
+        bounds, n_short = self._segment_chunk_bounds(get_segments(raw), chunk_size, int(sfreq))
+        if n_short:
+            print(f"ZapLine: {n_short} segment(s) shorter than 1 s left unchanged")
+
         # To store stats for the final text summary
         summary_stats = []
 
@@ -154,8 +168,9 @@ class ZapLine:
             results = Parallel(n_jobs=self.n_jobs)(
                 delayed(self._zapline_core)(current_data[s:e], sfreq, f) for s, e in bounds
             )
-            current_data = np.concatenate(results, axis=0)
-            
+            for (s, e), res in zip(bounds, results):
+                current_data[s:e] = res
+
             # Calculate SNR reduction for this harmonic
             _, psd_tmp = signal.welch(current_data.T, sfreq, nperseg=n_fft)
             psd_after_tmp = np.mean(psd_tmp, axis=0)
@@ -207,6 +222,18 @@ class ZapLine:
         if n_samples - starts[-1] < chunk_size / 2:
             starts.pop()
         return list(zip(starts, starts[1:] + [n_samples]))
+
+    @staticmethod
+    def _segment_chunk_bounds(segments, chunk_size, min_samples):
+        """Chunks (``_chunk_bounds``) laid out within each segment; segments
+        shorter than ``min_samples`` get none. Returns (bounds, n_short)."""
+        bounds, n_short = [], 0
+        for s, e in segments:
+            if e - s < min_samples:
+                n_short += 1
+                continue
+            bounds += [(s + a, s + b) for a, b in ZapLine._chunk_bounds(e - s, chunk_size)]
+        return bounds, n_short
 
     @staticmethod
     def _zapline_core(x, sfreq, fline):

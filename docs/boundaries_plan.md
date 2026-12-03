@@ -183,7 +183,9 @@ variance jump at the join and known artifacts near it.
      `first_samp != 0`.
 2. **Filtering and resampling:** explicit `skip_by_annotation` in `Filter`,
    normalisation in the pipelines, ZapLine per segment,
-   `resample_by_segment`.
+   `resample_by_segment`. *(Done: pipeline option `boundaries='auto'` in
+   `preprocess_initial_steps` and `preprocess_apice_default`; segments
+   shorter than 1 s are left out of ZapLine.)*
    - Tests: no ringing at the join for an EEGLAB-style boundary; ZapLine
      chunks never cross a boundary.
 3. **Mask utilities with `breaks`,** then `define_bcbt` and the

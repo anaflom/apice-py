@@ -40,6 +40,18 @@ _BAD = "BAD boundary"
 _EDGE = "EDGE boundary"
 
 
+def resolve_patterns(boundaries):
+    """Boundary patterns from a pipeline option: ``'auto'`` ->
+    ``BOUNDARY_PATTERNS``; ``None`` -> none (no annotation is converted; MNE's
+    own ``EDGE boundary`` annotations still delimit segments); a string or a
+    sequence of strings -> those patterns."""
+    if isinstance(boundaries, str):
+        return BOUNDARY_PATTERNS if boundaries == "auto" else (boundaries,)
+    if boundaries is None:
+        return ()
+    return tuple(boundaries)
+
+
 def _matches(desc, patterns):
     d = str(desc).lower()
     return any(fnmatch.fnmatchcase(d, p.lower()) for p in patterns)
@@ -172,3 +184,60 @@ def get_segments(raw, skip=SEGMENT_SKIP):
         bounds = [s, *inner, e]
         segs.extend(zip(bounds[:-1], bounds[1:]))
     return np.asarray(segs, int).reshape(-1, 2)
+
+
+def _dedupe_join_annotations(raw):
+    """Remove repeated zero-duration annotations (same description, same
+    sample) at the boundaries: both pieces keep those at the cut when the Raw
+    is cropped there and joined again."""
+    ann = raw.annotations
+    if not len(ann):
+        return
+    joins = set(get_boundaries(raw).tolist())
+    samples = _onset_samples(raw, ann.onset)
+    seen, drop = set(), []
+    for i, (s, dur, desc) in enumerate(zip(samples, ann.duration, ann.description)):
+        if dur == 0 and int(s) in joins:
+            key = (int(s), str(desc))
+            if key in seen:
+                drop.append(i)
+            seen.add(key)
+    if drop:
+        ann.delete(drop)
+
+
+def resample_by_segment(raw, sfreq, n_jobs=None, verbose=True, **kwargs):
+    """Resample each segment between boundaries separately, as EEGLAB's
+    ``pop_resample`` does.
+
+    ``raw.resample`` only splits at the pieces joined by ``concatenate_raws``
+    in the current session, not at boundary annotations (EEGLAB files,
+    concatenated files saved and reloaded). Here the Raw is cut at the
+    boundaries (:func:`get_boundaries`; run :func:`normalize_boundaries`
+    first), each piece is resampled with ``raw.resample`` and the pieces are
+    joined again with ``mne.concatenate_raws``, which marks the joins with
+    MNE's boundary pair. Without boundaries this is ``raw.resample``.
+    Annotations spanning a boundary end up split in two at the join.
+
+    Returns the resampled Raw (a new object when there are boundaries).
+    """
+    import mne
+
+    cuts = get_boundaries(raw)
+    kwargs = dict(n_jobs=n_jobs, verbose="ERROR", **kwargs)
+    if not len(cuts):
+        return raw.resample(sfreq, **kwargs)
+    raw.load_data()
+    sf = raw.info["sfreq"]
+    bounds = [0, *cuts.tolist(), raw.n_times]
+    pieces = []
+    for s, e in zip(bounds[:-1], bounds[1:]):
+        last = e == raw.n_times
+        piece = raw.copy().crop(tmin=s / sf, tmax=None if last else e / sf, include_tmax=last)
+        assert piece.n_times == e - s, (piece.n_times, s, e)
+        pieces.append(piece.resample(sfreq, **kwargs))
+    out = mne.concatenate_raws(pieces, verbose="ERROR")
+    _dedupe_join_annotations(out)
+    if verbose:
+        print(f"Resampled {len(pieces)} segments separately to {sfreq} Hz")
+    return out

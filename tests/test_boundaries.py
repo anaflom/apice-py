@@ -163,3 +163,100 @@ def test_artifacts_segments_method():
     np.testing.assert_array_equal(art.segments(raw), [[0, 1000], [1000, raw.n_times]])
     with pytest.raises(AlignmentError):
         art.segments(raw.copy().crop(1.0, None))
+
+
+# ------------------------------------------------------------------ step 2: filtering, ZapLine, resampling
+def _two_parts(n=2500, line=False):
+    """Two unrelated recordings (level jump) joined with an EEGLAB-style boundary."""
+    names = ["Fz", "Cz", "Pz", "Oz", "C3", "C4"]
+    info = mne.create_info(names, SF, "eeg")
+    rng = np.random.default_rng(3)
+    t = np.arange(n) / SF
+    parts = []
+    for k in range(2):
+        x = rng.standard_normal((len(names), n)) * 5e-6 + k * 40e-6
+        if line:
+            x += np.outer(rng.uniform(1, 2, len(names)), np.sin(2 * np.pi * 50 * t + k)) * 10e-6
+        parts.append(mne.io.RawArray(x, info.copy(), verbose="ERROR"))
+    raw = mne.io.RawArray(np.c_[parts[0].get_data(), parts[1].get_data()], info.copy(), verbose="ERROR")
+    _add(raw, [n / SF], ["boundary"])
+    return raw, parts
+
+
+def test_apice_filter_per_segment_after_normalize():
+    from apice.filter import Filter
+    raw, parts = _two_parts()
+    normalize_boundaries(raw, verbose=False)
+    Filter(raw, l_freq=0.5, h_freq=30, n_jobs=1)
+    for p in parts:
+        Filter(p, l_freq=0.5, h_freq=30, n_jobs=1)
+    np.testing.assert_allclose(raw.get_data(), np.c_[parts[0].get_data(), parts[1].get_data()], atol=1e-12)
+
+
+def test_zapline_chunks_within_segments():
+    from apice.filter import ZapLine
+    bounds, n_short = ZapLine._segment_chunk_bounds(np.array([[0, 1000], [1000, 1100], [1100, 9000]]),
+                                                    chunk_size=3000, min_samples=250)
+    assert n_short == 1
+    assert bounds == [(0, 1000), (1100, 4100), (4100, 7100), (7100, 9000)]
+
+
+def test_zapline_equals_per_part():
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from apice.filter import ZapLine
+    raw, parts = _two_parts(n=int(40 * SF), line=True)
+    normalize_boundaries(raw, verbose=False)
+    out = []
+    for r in [raw, *parts]:
+        _, fig = ZapLine(r, fline=50, chunk_duration=30, n_jobs=1).apply(r)
+        plt.close(fig)
+        out.append(r.get_data())
+    np.testing.assert_allclose(out[0], np.c_[out[1], out[2]], atol=1e-15)
+
+
+def test_resample_without_boundaries_is_plain_resample():
+    from apice.boundaries import resample_by_segment
+    raw = _raw()
+    ref = raw.copy().resample(125.0, verbose="ERROR")
+    out = resample_by_segment(raw.copy(), 125.0, verbose=False)
+    np.testing.assert_allclose(out.get_data(), ref.get_data())
+
+
+@pytest.mark.parametrize("meas_date", [None, datetime(2020, 1, 1, tzinfo=timezone.utc)])
+def test_resample_by_segment(meas_date):
+    from apice.boundaries import resample_by_segment
+    raw, parts = _two_parts()
+    if meas_date is not None:
+        raw.set_meas_date(meas_date)
+        raw.set_annotations(mne.Annotations([raw.first_time + 10.0], [0.0], ["boundary"],
+                                            orig_time=meas_date))
+    _add(raw, [3.0, 15.0], ["stim/1", "stim/2"])
+    normalize_boundaries(raw, verbose=False)
+    out = resample_by_segment(raw, 125.0, verbose=False)
+    ref = [p.copy().resample(125.0, verbose="ERROR").get_data() for p in parts]
+    assert out.info["sfreq"] == 125.0
+    np.testing.assert_allclose(out.get_data(), np.c_[ref[0], ref[1]], atol=1e-12)
+    np.testing.assert_array_equal(get_segments(out), [[0, 1250], [1250, 2500]])
+    d = sorted(_descs(out))
+    assert d == sorted(["BAD boundary", "EDGE boundary", "boundary", "stim/1", "stim/2"]), d
+    on = {str(desc): o for desc, o in zip(out.annotations.description,
+                                          out.annotations.onset - out.first_time)}
+    assert on["stim/1"] == pytest.approx(3.0) and on["stim/2"] == pytest.approx(15.0)
+
+
+def test_initial_steps_normalize_and_resample():
+    from apice.pipeline import preprocess_initial_steps
+    raw, parts = _two_parts()
+    raw.set_montage("standard_1020")
+    out, _ = preprocess_initial_steps(raw, resample_freq=125.0, l_freq=0.5, h_freq=30, n_jobs=1)
+    assert out.info["sfreq"] == 125.0
+    np.testing.assert_array_equal(get_segments(out), [[0, 1250], [1250, 2500]])
+    # a level jump at the boundary leaves no ringing: the samples just before
+    # and after the boundary stay small after the high-pass
+    x = out.get_data()
+    assert np.abs(x[:, 1200:1300]).max() < 30e-6
+    out2, _ = preprocess_initial_steps(_two_parts()[0].set_montage("standard_1020"), boundaries=None,
+                                       l_freq=0.5, h_freq=30, n_jobs=1)
+    assert get_segments(out2).shape == (1, 2)

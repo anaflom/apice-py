@@ -110,7 +110,7 @@ def test_default_pipeline_l_freq_none_does_not_high_pass(tmp_path, monkeypatch):
     hp = []
     real_hp = Filter.high_pass
     monkeypatch.setattr(Filter, "high_pass", staticmethod(
-        lambda raw, f_cutoff=0.1, n_jobs=-1: (hp.append(f_cutoff), real_hp(raw, f_cutoff, n_jobs))))
+        lambda raw, f_cutoff=0.1, n_jobs=-1, **kw: (hp.append(f_cutoff), real_hp(raw, f_cutoff, n_jobs, **kw))))
     r, *_ = quiet(P.preprocess_apice_default, raw, l_freq=None, output_dir=tmp_path, file_name="x", **_PIPE_KW)
     assert [c["l_freq"] for c in calls] == [None, None]    # high-pass step, low-pass step
     assert set(hp) <= {0.5}                                 # only the drift corrections, at the data's 0.5 Hz
