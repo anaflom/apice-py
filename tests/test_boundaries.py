@@ -260,3 +260,92 @@ def test_initial_steps_normalize_and_resample():
     out2, _ = preprocess_initial_steps(_two_parts()[0].set_montage("standard_1020"), boundaries=None,
                                        l_freq=0.5, h_freq=30, n_jobs=1)
     assert get_segments(out2).shape == (1, 2)
+
+
+# ------------------------------------------------------------------ step 3: mask post-processing per segment
+from apice.utils import (include_short_bad_segments, mask_bad_segments,  # noqa: E402
+                         reject_short_good_segments)
+
+
+def _bt(n, *runs):
+    m = np.zeros(n, bool)
+    for s, e in runs:
+        m[s:e] = True
+    return m
+
+
+def test_mask_stops_at_break():
+    bt = _bt(100, (45, 50))
+    out, _ = mask_bad_segments(bt, 10)
+    np.testing.assert_array_equal(np.where(out)[0][[0, -1]], [35, 59])
+    out, chg = mask_bad_segments(bt, 10, breaks=[50])
+    np.testing.assert_array_equal(np.where(out)[0][[0, -1]], [35, 49])
+    assert not out[50:].any() and chg[35:45].all()
+
+
+def test_short_good_judged_per_segment():
+    # good run 48..55 (8 samples) cut by a break at 52: 4 + 4 samples
+    bt = _bt(100, (0, 48), (56, 100))
+    assert not reject_short_good_segments(bt, 5)[0][48:56].any()
+    assert reject_short_good_segments(bt, 5, breaks=[52])[0][48:56].all()
+
+
+def test_short_bad_judged_per_segment():
+    # bad run 47..53 (6 samples) cut by a break at 50: 3 + 3 samples
+    bt = _bt(100, (47, 53))
+    assert include_short_bad_segments(bt, 5)[0][47:53].all()
+    assert not include_short_bad_segments(bt, 5, breaks=[50])[0].any()
+
+
+def test_breaks_none_or_empty_unchanged_2d():
+    rng = np.random.default_rng(0)
+    m = rng.random((4, 300)) > 0.9
+    for f, arg in ((mask_bad_segments, 7), (reject_short_good_segments, 5), (include_short_bad_segments, 3)):
+        ref = f(m, arg, axis=1)
+        for br in (None, [], [0, 300]):
+            np.testing.assert_array_equal(f(m, arg, axis=1, breaks=br)[0], ref[0])
+        # with a break: identical to running each side separately
+        out = f(m, arg, axis=1, breaks=[120])[0]
+        np.testing.assert_array_equal(out, np.c_[f(m[:, :120], arg, axis=1)[0], f(m[:, 120:], arg, axis=1)[0]])
+
+
+def _art_with_boundary():
+    from apice.artifacts_structure import ArtifactsRaw
+    raw = _add(_raw(n=5000), [10.0], ["boundary"])   # boundary at sample 2500
+    normalize_boundaries(raw, verbose=False)
+    art = ArtifactsRaw.from_raw(raw, verbose=False)
+    return raw, art
+
+
+def test_artifacts_breaks_and_define_bcbt():
+    raw, art = _art_with_boundary()
+    np.testing.assert_array_equal(art.breaks, [2500])
+    art.params.update(min_bad_time=0.0, mask_time=0.5, min_good_time=0.0)
+    art.BCT[:, 2400:2500] = True          # bad on all channels just before the boundary
+    art.define_bcbt()
+    bt = np.asarray(art.BT).reshape(-1)
+    assert bt[2400 - 125:2500].all()      # masked 0.5 s before
+    assert not bt[2500:].any()            # ... but not after the boundary
+
+
+def test_prepare_refreshes_breaks():
+    from apice.steps import prepare
+    raw, art = _art_with_boundary()
+    art.breaks = np.array([], int)
+    prepare(raw, art, verbose=False)
+    np.testing.assert_array_equal(art.breaks, [2500])
+    cropped = raw.copy().crop(12.0, None)  # boundary cropped away
+    prepare(cropped, art, verbose=False)
+    assert art.breaks.size == 0
+
+
+def test_mask_post_detection_class_uses_breaks():
+    from apice.artifacts_detection import Mask
+    raw, art = _art_with_boundary()
+    art.BCT[1, 2490:2500] = True
+    raw.artifacts = art
+    try:
+        changed = Mask.apply_mask(raw, 0.2)       # 50 samples
+    finally:
+        del raw.artifacts
+    assert changed[1, 2440:2490].all() and not changed[1, 2500:].any()

@@ -127,7 +127,7 @@ def back_to_original_shape(m, axis, shape_org, perm_vals):
     return m
 
 
-def reject_short_good_segments_1d(bt, samples_limit):
+def _reject_short_good_segments_1d(bt, samples_limit):
     """Convert short good intervals into bad intervals in a 1D boolean mask.
 
     Parameters
@@ -168,7 +168,7 @@ def reject_short_good_segments_1d(bt, samples_limit):
     return bt_out, change
         
    
-def include_short_bad_segments_1d(bt, samples_limit):
+def _include_short_bad_segments_1d(bt, samples_limit):
     """Convert short bad intervals into good intervals in a 1D boolean mask.
 
     Parameters
@@ -205,7 +205,7 @@ def include_short_bad_segments_1d(bt, samples_limit):
         
     return bt_out, change
 
-def mask_bad_segments_1d(bt, mask_samples):
+def _mask_bad_segments_1d(bt, mask_samples):
     """Expand bad segments in a 1D mask by adding a temporal buffer.
 
     Parameters
@@ -251,7 +251,41 @@ def mask_bad_segments_1d(bt, mask_samples):
     return bt_out, change
 
 
-def reject_short_good_segments(m, samples_limit, axis=None):
+def _per_segment_1d(func, bt, arg, breaks):
+    """Apply a 1-D mask operation to each segment between ``breaks`` (indices
+    where a new segment starts) separately, so that runs, masks and short
+    segments never cross a boundary."""
+    n = len(bt)
+    cuts = [] if breaks is None else sorted({int(b) for b in np.ravel(breaks) if 0 < b < n})
+    if not cuts:
+        return func(bt, arg)
+    edges = [0, *cuts, n]
+    outs, changes = zip(*(func(bt[s:e], arg) for s, e in zip(edges[:-1], edges[1:])))
+    return np.concatenate(outs), np.concatenate(changes)
+
+
+def reject_short_good_segments_1d(bt, samples_limit, breaks=None):
+    """Reject good runs of at most ``samples_limit`` samples (see
+    ``_reject_short_good_segments_1d``), separately in each segment between
+    ``breaks`` (a good run cut by a boundary is judged on each side)."""
+    return _per_segment_1d(_reject_short_good_segments_1d, np.asarray(bt), samples_limit, breaks)
+
+
+def include_short_bad_segments_1d(bt, samples_limit, breaks=None):
+    """Restore bad runs shorter than ``samples_limit`` samples (see
+    ``_include_short_bad_segments_1d``), separately in each segment between
+    ``breaks``."""
+    return _per_segment_1d(_include_short_bad_segments_1d, np.asarray(bt), samples_limit, breaks)
+
+
+def mask_bad_segments_1d(bt, mask_samples, breaks=None):
+    """Extend bad runs by ``mask_samples`` on each side (see
+    ``_mask_bad_segments_1d``), separately in each segment between ``breaks``
+    (the mask stops at a boundary)."""
+    return _per_segment_1d(_mask_bad_segments_1d, np.asarray(bt), mask_samples, breaks)
+
+
+def reject_short_good_segments(m, samples_limit, axis=None, breaks=None):
     """Reject short good segments along one axis of an array.
 
     Parameters
@@ -263,6 +297,10 @@ def reject_short_good_segments(m, samples_limit, axis=None):
     axis : int | None
         Axis along which segments are processed. If ``None``, the largest
         dimension is used.
+    breaks : array-like of int | None
+        Indices along `axis` where a new segment starts (recording
+        boundaries, see `apice.boundaries`): each segment is processed
+        separately, so nothing crosses a boundary.
 
     Returns
     -------
@@ -273,7 +311,7 @@ def reject_short_good_segments(m, samples_limit, axis=None):
     """
     
     if len(np.shape(m))==1:
-        m_out, change = reject_short_good_segments_1d(m, samples_limit)
+        m_out, change = reject_short_good_segments_1d(m, samples_limit, breaks=breaks)
     
     else:
         
@@ -287,7 +325,7 @@ def reject_short_good_segments(m, samples_limit, axis=None):
         m_out = m.copy()
         change = np.full(np.shape(m),False)
         for i in range(np.shape(m)[1]):
-            m_out[:,i], change[:,i] = reject_short_good_segments_1d(m[:,i], samples_limit)
+            m_out[:,i], change[:,i] = reject_short_good_segments_1d(m[:,i], samples_limit, breaks=breaks)
             
         # back to intial shape
         m_out = back_to_original_shape(m_out, axis, m_shape, perm_vals)
@@ -296,7 +334,7 @@ def reject_short_good_segments(m, samples_limit, axis=None):
     return m_out, change
 
 
-def include_short_bad_segments(m, samples_limit, axis=None):
+def include_short_bad_segments(m, samples_limit, axis=None, breaks=None):
     """Restore short bad segments along one axis of an array.
 
     Parameters
@@ -308,6 +346,10 @@ def include_short_bad_segments(m, samples_limit, axis=None):
     axis : int | None
         Axis along which segments are processed. If ``None``, the largest
         dimension is used.
+    breaks : array-like of int | None
+        Indices along `axis` where a new segment starts (recording
+        boundaries, see `apice.boundaries`): each segment is processed
+        separately, so nothing crosses a boundary.
 
     Returns
     -------
@@ -318,7 +360,7 @@ def include_short_bad_segments(m, samples_limit, axis=None):
     """
     
     if len(np.shape(m))==1:
-        m_out, change = include_short_bad_segments_1d(m, samples_limit)
+        m_out, change = include_short_bad_segments_1d(m, samples_limit, breaks=breaks)
     
     else:
         
@@ -332,7 +374,7 @@ def include_short_bad_segments(m, samples_limit, axis=None):
         m_out = m.copy()
         change = np.full(np.shape(m),False)
         for i in range(np.shape(m)[1]):
-            m_out[:,i], change[:,i] = include_short_bad_segments_1d(m[:,i], samples_limit)
+            m_out[:,i], change[:,i] = include_short_bad_segments_1d(m[:,i], samples_limit, breaks=breaks)
             
         # back to intial shape
         m_out = back_to_original_shape(m_out, axis, m_shape, perm_vals)
@@ -341,7 +383,7 @@ def include_short_bad_segments(m, samples_limit, axis=None):
     return m_out, change
 
 
-def mask_bad_segments(m, mask_samples, axis=None):
+def mask_bad_segments(m, mask_samples, axis=None, breaks=None):
     """Expand bad segments with a buffer along one axis of an array.
 
     Parameters
@@ -353,6 +395,10 @@ def mask_bad_segments(m, mask_samples, axis=None):
     axis : int | None
         Axis along which segments are processed. If ``None``, the largest
         dimension is used.
+    breaks : array-like of int | None
+        Indices along `axis` where a new segment starts (recording
+        boundaries, see `apice.boundaries`): each segment is processed
+        separately, so nothing crosses a boundary.
 
     Returns
     -------
@@ -363,7 +409,7 @@ def mask_bad_segments(m, mask_samples, axis=None):
     """
     
     if len(np.shape(m))==1:
-        m_out, change = mask_bad_segments_1d(m, mask_samples)
+        m_out, change = mask_bad_segments_1d(m, mask_samples, breaks=breaks)
     
     else:
         
@@ -377,7 +423,7 @@ def mask_bad_segments(m, mask_samples, axis=None):
         m_out = m.copy()
         change = np.full(np.shape(m),False)
         for i in range(np.shape(m)[1]):
-            m_out[:,i], change[:,i] = mask_bad_segments_1d(m[:,i], mask_samples)
+            m_out[:,i], change[:,i] = mask_bad_segments_1d(m[:,i], mask_samples, breaks=breaks)
             
         # back to intial shape
         m_out = back_to_original_shape(m_out, axis, m_shape, perm_vals)

@@ -788,6 +788,11 @@ class ArtifactsRaw(Artifacts):
             self.ch_names = list(raw.ch_names)
             self.first_samp = int(raw.first_samp)
             self.times = np.asarray(raw.times).copy()
+            # recording boundaries (apice.boundaries): sample indices where a new
+            # segment starts; derived from the annotations, refreshed at every
+            # step (apice.steps.prepare), not saved in the sidecar
+            from apice.boundaries import get_boundaries
+            self.breaks = get_boundaries(raw)
             # provenance layers (docs/pipeline.md, section 3)
             from apice.artifacts_sync import init_layers
             init_layers(self)
@@ -995,7 +1000,7 @@ class ArtifactsRaw(Artifacts):
         None
         """
         samples_limit = int(np.round(time_limit*self.sfreq))
-        bt, _ = include_short_bad_segments(self.BT.flatten(), samples_limit)
+        bt, _ = include_short_bad_segments(self.BT.flatten(), samples_limit, breaks=getattr(self, 'breaks', None))
         self.set_bt(bt)
               
     def reject_short_good_segments(self, time_limit):
@@ -1011,7 +1016,7 @@ class ArtifactsRaw(Artifacts):
         None
         """
         samples_limit = int(np.round(time_limit*self.sfreq))
-        bt, _ = reject_short_good_segments(self.BT.flatten(), samples_limit)
+        bt, _ = reject_short_good_segments(self.BT.flatten(), samples_limit, breaks=getattr(self, 'breaks', None))
         self.set_bt(bt)
     
     def mask_bad_segments(self, time_mask):
@@ -1027,7 +1032,7 @@ class ArtifactsRaw(Artifacts):
         None
         """
         mask_samples = int(np.round(time_mask*self.sfreq))
-        bt, _ = mask_bad_segments(self.BT.flatten(), mask_samples)
+        bt, _ = mask_bad_segments(self.BT.flatten(), mask_samples, breaks=getattr(self, 'breaks', None))
         self.set_bt(bt)
         
     def define_bcbt(self, keep_rejected_previous=None, plot_rejection_matrix=False):
@@ -1081,15 +1086,16 @@ class ArtifactsRaw(Artifacts):
 
         # Remove too short artifacts
         samples_limit = int(np.round(self.params['min_bad_time']*self.sfreq))
-        bt, _ = include_short_bad_segments(bt, samples_limit, axis=1)
+        breaks = getattr(self, 'breaks', None)   # recording boundaries (apice.boundaries)
+        bt, _ = include_short_bad_segments(bt, samples_limit, axis=1, breaks=breaks)
         
         # Mask around short artifacts
         mask_samples = int(np.round(self.params['mask_time']*self.sfreq))
-        bt, _ = mask_bad_segments(bt, mask_samples, axis=1)
+        bt, _ = mask_bad_segments(bt, mask_samples, axis=1, breaks=breaks)
         
         # Remove too short periods with non artifacts
         samples_limit = int(np.round(self.params['min_good_time']*self.sfreq))
-        bt, _ = reject_short_good_segments(bt, samples_limit, axis=1)
+        bt, _ = reject_short_good_segments(bt, samples_limit, axis=1, breaks=breaks)
 
         # manual bad channels and "good" overrides (provenance layers)
         bc, bt = self._apply_layers(bc, bt)

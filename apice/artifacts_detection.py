@@ -25,6 +25,13 @@ from apice.utils import  (get_data_size,
 )
 
 
+def _breaks(raw):
+    """Recording boundaries of the artifacts attached to ``raw`` (sample
+    indices where a new segment starts; None for epochs). See
+    ``apice.boundaries``."""
+    return getattr(getattr(raw, "artifacts", None), "breaks", None)
+
+
 def _is_number(x):
     """True for a real scalar (Python or numpy int/float), False for bools and sequences."""
     return isinstance(x, numbers.Real) and not isinstance(x, (bool, np.bool_))
@@ -159,7 +166,7 @@ class DetectionMethod:
         if self.params_reject['mask']:
             mask_length = np.round(self.params_reject['mask'] * raw.info['sfreq'])
             if len(np.shape(bct)) == 2:
-                bct, _ = mask_bad_segments(bct, mask_length, axis=1)
+                bct, _ = mask_bad_segments(bct, mask_length, axis=1, breaks=_breaks(raw))
             else:
                 bct, _ = mask_bad_segments(bct, mask_length, axis=2)
 
@@ -1269,7 +1276,7 @@ class Mask(ModifyRejection):
         
         # Mask
         if len(np.shape(raw.artifacts.BCT))==2:
-            _, bct = mask_bad_segments(raw.artifacts.BCT.copy(), mask_length, axis=1)
+            _, bct = mask_bad_segments(raw.artifacts.BCT.copy(), mask_length, axis=1, breaks=_breaks(raw))
         else:
             _, bct = mask_bad_segments(raw.artifacts.BCT.copy(), mask_length, axis=2)
         
@@ -1324,7 +1331,7 @@ class ShortGoodSegments(ModifyRejection):
 
         # Reject short good segments
         if len(np.shape(raw.artifacts.BCT))==2:
-            _, bct = reject_short_good_segments(raw.artifacts.BCT.copy(), time_limit, axis=1)
+            _, bct = reject_short_good_segments(raw.artifacts.BCT.copy(), time_limit, axis=1, breaks=_breaks(raw))
         else:
             _, bct = reject_short_good_segments(raw.artifacts.BCT.copy(), time_limit, axis=2)
         
@@ -1378,7 +1385,8 @@ class ShortBadSegments(ModifyRejection):
     
         # Determine short bad segments
         if len(np.shape(raw.artifacts.BCT))==2:
-           _, include_segments = include_short_bad_segments(raw.artifacts.BCT.copy(), time_limit, axis=1)
+           _, include_segments = include_short_bad_segments(raw.artifacts.BCT.copy(), time_limit, axis=1,
+                                                            breaks=_breaks(raw))
         else:
            _, include_segments = include_short_bad_segments(raw.artifacts.BCT.copy(), time_limit, axis=2)
         

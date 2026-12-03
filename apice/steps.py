@@ -74,6 +74,15 @@ def prepare(raw, artifacts=None, incorporate=None, verbose=True, **params):
         raise NotImplementedError("incorporating annotations is only available for continuous data")
     for kw in incorporate or []:
         changed = bool(artifacts.incorporate_annotations(raw, verbose=verbose, **kw)) or changed
+    # recording boundaries, from the annotations (apice.boundaries)
+    if not is_epochs:
+        import numpy as np
+        from apice.boundaries import get_boundaries
+        breaks = get_boundaries(raw)
+        old = getattr(artifacts, "breaks", None)
+        if old is None or not np.array_equal(old, breaks):
+            changed = True
+        artifacts.breaks = breaks
     # which declared reference channels are still flat (apice.reference)
     from apice import reference as _ref
     changed = _ref.refresh(artifacts, raw, verbose=verbose) or changed

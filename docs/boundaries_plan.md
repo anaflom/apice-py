@@ -191,6 +191,10 @@ variance jump at the join and known artifacts near it.
 3. **Mask utilities with `breaks`,** then `define_bcbt` and the
    post-detection classes.
    - Tests: dilation clipped at the boundary; short runs judged per segment.
+   - *(Done: `breaks` argument in `apice.utils` mask functions;
+     `ArtifactsRaw.breaks` set from the annotations at creation and in
+     `steps.prepare` (a change triggers re-deriving BC / BT), not saved in
+     the sidecar.)*
 4. **Detectors:** the `per_segment` helper, then each detector in turn.
    - Tests: the step at the join is not detected; artifact detection near
      the join matches detection in the separate recordings; thresholds equal
