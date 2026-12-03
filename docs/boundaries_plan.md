@@ -238,6 +238,24 @@ variance jump at the join and known artifacts near it.
 8. **Real-data check:** ds002718 sub-002 (EEGLAB, 6 runs joined by
    `boundary` events) through `preprocess_apice_default`. Compare masks and
    corrected data near boundaries with and without `boundaries="auto"`.
+   - *(Done, 2026-12-03: initial steps 0.1–100 Hz + ZapLine 50 Hz, then
+     `preprocess_apice_default` (0.1–40 Hz), 16 min per run. Same bad
+     channels (EEG002, EEG004). Within ±2 s of the 5 boundaries:*
+
+     | | `'auto'` | `None` |
+     |---|---|---|
+     | Bad times (BT) | 0 % | 3.2 % |
+     | Bad channel-time (BCT, good channels) | 0.9 % | 5.6 % |
+     | Corrected (CCT) | 11.2 % | 10.2 % |
+     | RMS last / first 2 s of each run (mid-run 20.6 µV) | 22.1 / 18.5 µV | 43.1 / 42.7 µV |
+
+     *Elsewhere BT is 0.6 % in both. With `None` the filters spread each
+     jump over the neighbouring seconds, which are then marked; with
+     `'auto'` the jump stays a one-sample step (6.8 µV vs 1.7 µV typical).
+     The data more than 30 s from any boundary also differ (RMS 8 µV, data
+     23 µV), consistent with splicing offsets that now restart at each run
+     and the per-run drift correction; not examined further. No face epoch
+     spans a boundary in this recording (1474 epochs either way).)*
 
 ## 5. Decisions
 
