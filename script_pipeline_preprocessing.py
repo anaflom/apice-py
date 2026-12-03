@@ -98,8 +98,10 @@ def main():
     }
    
     # Filtering parameters for the APICE preprocessing steps (set to None to not apply band-pass filtering).
-    # L_FREQ_APICE (>0) is also the high-pass of the drift correction inside Target PCA and the segment-wise
-    # spline correction, unless CFG_TARGET_PCA / CFG_SPLINE_SEGMENTS set their own 'baseline'.
+    # The drift correction inside Target PCA and the segment-wise spline correction uses the data's high-pass
+    # (raw.info['highpass']), unless CFG_TARGET_PCA / CFG_SPLINE_SEGMENTS set their own 'baseline': L_FREQ_APICE
+    # when set (or the higher high-pass already applied); with L_FREQ_APICE = None, the high-pass applied before
+    # (e.g. L_FREQ_INITIAL). If no high-pass was applied at all, the pipeline stops with an error.
     L_FREQ_APICE = 0.10
     H_FREQ_APICE = None
     LINE_NOISE_FREQ_APICE = None
