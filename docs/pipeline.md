@@ -307,7 +307,30 @@ A recording can contain discontinuities: files joined with `mne.concatenate_raws
 | Segment-wise spline | interpolation blocks restart at each part; intervals cut at boundaries; splicing per part | |
 | Epoching (`segment`, `compute_epochs_and_evoked`) | epochs spanning a boundary are dropped (drop-log reason `"boundary"`) | |
 
-Channel-wise spline interpolation is instantaneous and needs no change. `BAD_ACQ_SKIP` spans are left out of filtering, as in MNE.
+Channel-wise spline interpolation is instantaneous and needs no change. `BAD_ACQ_SKIP` spans are left out of filtering, as in MNE. Resampling does not rely on `raw.resample` alone because MNE splits it only at the pieces joined by `concatenate_raws` in the current session, not at annotations (EEGLAB `boundary`, or a concatenated file saved and read again).
+
+**Checks on real data** (2026-12-03; ds002718 sub-002, six runs joined by EEGLAB `boundary` events, MNE 1.13):
+
+- *Padding at the edges of each part* (0.1 Hz high-pass + 40 Hz low-pass per part; RMS over channels in the last / first 2 s of each run; mid-run 28.4 µV):
+
+  | Padding | Last 2 s | First 2 s |
+  |---|---|---|
+  | `reflect_limited` (MNE default) | 37.6 µV | 22.8 µV |
+  | `edge` (APICE-Py, as EEGLAB `firfilt`) | 29.4 µV | 19.6 µV |
+  | `symmetric` | 26.5 µV | 19.8 µV |
+  | filtering across boundaries | 30.2 µV | 21.1 µV |
+
+  With `reflect_limited`, the detection then marked 8.6 % bad times within ±2 s of the boundaries (3.3 % when filtering across them); with `edge`, 3.2 %.
+- *Full preprocessing* (initial steps 0.1–100 Hz + ZapLine 50 Hz, then `preprocess_apice_default`) with `boundaries='auto'` vs `None`: the same bad channels; bad times elsewhere 0.6 % in both. Within ±2 s of the 5 boundaries:
+
+  | | `'auto'` | `None` |
+  |---|---|---|
+  | Bad times | 0 % | 3.2 % |
+  | Bad channel-time (good channels) | 0.9 % | 5.6 % |
+  | Corrected channel-time | 11.2 % | 10.2 % |
+  | RMS last / first 2 s of each run (mid-run 20.6 µV) | 22.1 / 18.5 µV | 43.1 / 42.7 µV |
+
+  With `None` the filters spread each jump between runs over the neighbouring seconds, which are then marked; with `'auto'` the jump stays a one-sample step. Data more than 30 s from any boundary also differ between the two runs (RMS 8 µV, data 23 µV), consistent with splicing offsets that restart at each run and the per-run drift correction; not examined further.
 
 ---
 

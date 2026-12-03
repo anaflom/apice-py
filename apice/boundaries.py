@@ -3,7 +3,7 @@
 A boundary separates data that are not continuous in time: recordings joined
 with ``mne.concatenate_raws``, or data removed (e.g. in EEGLAB). Operations
 along time (filters, detection features, mask post-processing, corrections)
-must not run across a boundary; see ``docs/boundaries_plan.md``.
+must not run across a boundary; see ``docs/pipeline.md`` section 1.7.
 
 MNE marks a boundary with a zero-duration ``BAD boundary`` + ``EDGE boundary``
 pair. ``raw.filter`` / ``raw.notch_filter`` split the data at annotations
