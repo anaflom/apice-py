@@ -22,6 +22,7 @@
      - [Channel-wise Spline Interpolation](#channel-wise-spline-interpolation)
    - [1.5 Default Preprocessing Sequence](#15-default-preprocessing-sequence)
    - [1.6 Differences from the Original APICE (MATLAB)](#16-differences-from-the-original-apice-matlab)
+   - [1.7 Recording Boundaries](#17-recording-boundaries)
 2. [Segmentation Pipeline](#2-segmentation-pipeline)
    - [2.1 Epoching and Artifact Transfer](#21-epoching-and-artifact-transfer)
    - [2.2 Epoch-level BC/BT Derivation](#22-epoch-level-bcbt-derivation)
@@ -284,6 +285,29 @@ The default pipeline follows the MATLAB APICE (Fló et al. 2022) step by step. B
 | Thresholds after correction | The final artifact detection (step 22) recomputes all relative thresholds on the corrected data. | The relative thresholds (Q1/Q3 ± k·IQR, per channel or pooled) set by the artifact detection before correction (step 19, its last loop when loops are used) are stored per detector and channel and reused in step 22. Recomputing them on cleaner data lowers them (by about 3–7 % in the development data) and adds false alarms. Where no stored limit matches (other detector parameters, a channel without a limit), it is recomputed with a warning. The limits are saved in the sidecar file. | `thresholds_after_correction='reuse'` (default) in `preprocess_apice_default` / `run_preprocessing`; `'recompute'` restores the original behaviour. Per detection step: `thresholds='record' \| 'reuse' \| 'recompute'` (see `apice/thresholds.py`) |
 
 Options added in APICE-Py that are **not** the default (e.g. `splice_method='adaptive'` or `'trend'`, `splice_undecidable`) are described in the corresponding sections and do not change the default pipeline.
+
+---
+
+#### 1.7 Recording Boundaries
+
+A recording can contain discontinuities: files joined with `mne.concatenate_raws`, parts removed in EEGLAB, or a BrainVision recording paused and restarted. The data on the two sides of such a boundary are unrelated, so a jump at the boundary is not an artifact, and no computation should mix samples across it.
+
+**How boundaries are read.** MNE marks a join with a zero-duration `BAD boundary` + `EDGE boundary` pair; EEGLAB files read with `read_raw_eeglab` only have `boundary`, and BrainVision files `New Segment/...`. At the start of `preprocess_initial_steps` and `preprocess_apice_default` (option `boundaries`, also in `run_preprocessing`), every annotation matching one of the patterns in `apice.boundaries.BOUNDARY_PATTERNS` (`boundary`, `bad boundary`, `edge boundary`, `new segment*`; case-insensitive, `fnmatch` patterns) gets the MNE pair at its onset (`normalize_boundaries`). MNE's own tools then respect it too (`raw.filter`, ICA, `Epochs(reject_by_annotation=True)`). `boundaries=None` ignores boundaries; a list of strings sets other patterns. The parts are always derived from the annotations (`get_segments`, `ArtifactsRaw.breaks`), never stored in the sidecar.
+
+**What runs per part.**
+
+| Step | Per part | Over the whole recording |
+|---|---|---|
+| Filtering (`Filter`, also the drift correction after each correction) | each part filtered separately (`skip_by_annotation=('edge', 'bad_acq_skip')`), edges padded by repeating the edge sample (`pad='edge'`, as EEGLAB `firfilt`; MNE's default reflection inflated slow drifts at the ends of parts, which were then marked) | |
+| ZapLine | 30 s chunks laid out within each part; parts shorter than 1 s are left out | line-frequency detection |
+| Resampling (`resample_by_segment`) | each part resampled separately (as EEGLAB `pop_resample`) | |
+| Detection features | every detector computes its features on each part (windows never cross a boundary). Parts shorter than half a detector's window (`MIN_WINDOW_FRACTION`) are not computed there and get no marks | relative thresholds, z-scores |
+| Mask post-processing (masking, short bad / short good segments, BC / BT derivation) | runs are split at boundaries; masking never spreads into the next part | |
+| Target PCA | bad runs searched and masked per part; splicing per part | channel normalisation and the PCA |
+| Segment-wise spline | interpolation blocks restart at each part; intervals cut at boundaries; splicing per part | |
+| Epoching (`segment`, `compute_epochs_and_evoked`) | epochs spanning a boundary are dropped (drop-log reason `"boundary"`) | |
+
+Channel-wise spline interpolation is instantaneous and needs no change. `BAD_ACQ_SKIP` spans are left out of filtering, as in MNE.
 
 ---
 

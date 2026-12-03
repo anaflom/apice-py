@@ -82,6 +82,7 @@ def run_preprocessing(input_dir,
                       n_jobs=-1,
                       thresholds_after_correction='reuse',
                       group_summary=True,
+                      boundaries='auto',
                       ):
     """Run the default APICE preprocessing workflow over multiple files.
 
@@ -184,6 +185,12 @@ def run_preprocessing(input_dir,
         (``group/group-preproc.csv`` and ``.html``, see
         ``apice.group.group_summary_preprocessing``) at the end. A dict is
         passed to that function (e.g. ``{'max_bad_times': 30}``).
+    boundaries : 'auto' | sequence of str | None, default='auto'
+        Annotation descriptions marking recording boundaries (see
+        ``preprocess_initial_steps``). Filtering, resampling, detection,
+        correction and epoching then work on each part between boundaries
+        separately; thresholds are computed over the whole recording. None:
+        no boundaries.
 
     Returns
     -------
@@ -267,6 +274,7 @@ def run_preprocessing(input_dir,
                                         l_freq=l_freq_initial,
                                         h_freq=h_freq_initial,
                                         line_noise_freq=line_noise_freq_initial,
+                                        boundaries=boundaries,
                                         n_jobs=n_jobs,
                                         create_report=save_report,
                                         save_report=False,
@@ -321,6 +329,7 @@ def run_preprocessing(input_dir,
                                             cfg_artifacts_detection=cfg_artifacts_detection,
                                             cfg_spline_segments=cfg_spline_segments,
                                             cfg_spline_channels=cfg_spline_channels,
+                                            boundaries=boundaries,
                                             n_jobs=n_jobs,
                                             report=shared_report,
                                             logger=shared_logger,

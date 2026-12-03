@@ -67,6 +67,10 @@ Changes since v0.1.0:
 - Parallelised spline interpolation, with three modes: `'channels'`, `'segments'`, `'auto'`.
 - The differences from the original MATLAB APICE are listed in [pipeline docs §1.6](docs/pipeline.md#16-differences-from-the-original-apice-matlab).
 
+**Recording boundaries** → [pipeline docs §1.7](docs/pipeline.md#17-recording-boundaries)
+- Boundaries from concatenated files, EEGLAB `boundary` events and BrainVision `New Segment` markers are recognised (`boundaries='auto'`, default) and converted to MNE's `BAD boundary` / `EDGE boundary` pair.
+- Filtering (with EEGLAB-like edge padding), ZapLine, resampling, detection features, masking, Target PCA, segment-wise spline and splicing run on each part between boundaries; thresholds are still computed over the whole recording. Epochs spanning a boundary are dropped.
+
 **Filtering and ICA**
 - ZapLine spatial line-noise filter (de Cheveigné 2020) replacing the classic notch.
 - ICA sub-pipeline: pre-ICA detection on a working copy, 1 Hz-filtered fit, automatic component labelling via [mne-icalabel](https://mne.tools/mne-icalabel); install its dependencies with `pip install -e ".[ica]"`. → [pipeline docs §1.3](docs/pipeline.md#13-ica-optional)

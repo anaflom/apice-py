@@ -231,6 +231,10 @@ variance jump at the join and known artifacts near it.
      reason `"boundary"`, whatever `reject_by_annotation`.)*
 7. **Pipeline:** `boundaries="auto"` default, docs (`docs/pipeline.md`,
    README), smoke test on a concatenated recording.
+   - *(Done: `boundaries` also in `run_preprocessing`; `docs/pipeline.md`
+     §1.7; README "What's new"; `read_raw_apice` derives `breaks` from the
+     annotations; slow smoke test with two recordings joined by `boundary`
+     through `run_preprocessing` and `run_segmentation`.)*
 8. **Real-data check:** ds002718 sub-002 (EEGLAB, 6 runs joined by
    `boundary` events) through `preprocess_apice_default`. Compare masks and
    corrected data near boundaries with and without `boundaries="auto"`.

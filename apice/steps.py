@@ -352,6 +352,9 @@ def read_raw_apice(fname, verbose=True, **params):
                           "from info['bads'] and the annotations", stacklevel=2)
         else:
             art.sync_from(raw, verbose=verbose)
+            # boundaries are not saved in the sidecar: derived from the annotations
+            from apice.boundaries import get_boundaries
+            art.breaks = get_boundaries(raw)
             return raw, art
     elif _sync.apice_marks(raw).any():
         warnings.warn(f"no APICE sidecar file ({side.name}); artifacts rebuilt from info['bads'] and the "
