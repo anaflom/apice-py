@@ -135,6 +135,9 @@ def test_other_annotations_are_not_read_by_sync():
     assert quiet(art.sync_from, raw) == []
     assert not np.asarray(art.BCT, bool)[:, 4000:4100].any()
     assert S.unread_bad_annotations(raw) == ["BAD_"]
+    # MNE's boundary annotation is read as a boundary, not reported as unread
+    _add_annotation(raw, 5000, 5000, "BAD boundary")
+    assert S.unread_bad_annotations(raw) == ["BAD_"]
 
 
 # --------------------------------------------- 1. incorporating annotations

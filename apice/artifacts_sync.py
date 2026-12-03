@@ -108,9 +108,12 @@ def apice_marks(raw):
 
 def unread_bad_annotations(raw):
     """Descriptions of annotations starting with 'bad' that APICE did not generate
-    (MNE rejects on them; APICE ignores them unless they are incorporated)."""
+    (MNE rejects on them; APICE ignores them unless they are incorporated).
+    MNE's ``BAD boundary`` is left out: APICE reads it as a recording boundary
+    (``apice.boundaries``)."""
     return sorted({str(d) for _, _, d, _, e in _annotation_rows(raw)
-                   if is_bad_description(d) and not _is_apice(e)})
+                   if is_bad_description(d) and not _is_apice(e)
+                   and str(d).strip().lower() != "bad boundary"})
 
 
 def init_layers(art):
