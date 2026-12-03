@@ -270,14 +270,30 @@ def segment(raw, art_raw, events, event_id, reject_by_annotation=False, verbose=
     the Raw would otherwise make MNE drop the epochs at epoching; APICE marks
     them instead (bad times, then ``define_bad_epochs``) so the rejection is
     reported. Pass True to let MNE drop them.
+
+    Epochs that span a recording boundary (``apice.boundaries``) are always
+    dropped, whatever ``reject_by_annotation``: their data join unrelated
+    parts of the recording. The drop log gives the reason ``"boundary"``.
     """
     from apice.artifacts_structure import ArtifactsEpochs
+    from apice.boundaries import get_boundaries
     epochs = mne.Epochs(raw, events=events, event_id=event_id,
                         reject_by_annotation=reject_by_annotation, **epoching_kwargs)
     epochs.drop_bad(verbose=False)
-    epochs.load_data()
     sfreq_raw = raw.info["sfreq"]
     offsets = np.round(epochs.times * sfreq_raw).astype(int)
+    breaks = get_boundaries(raw)
+    if len(breaks) and len(epochs):
+        first = epochs.events[:, 0].astype(int) - int(raw.first_samp) + offsets[0]
+        last = first + (offsets[-1] - offsets[0])
+        # a boundary at sample b separates b - 1 and b
+        crossing = np.flatnonzero([np.any((first[i] < breaks) & (breaks <= last[i]))
+                                   for i in range(len(epochs))])
+        if crossing.size:
+            epochs.drop(crossing, reason="boundary", verbose=False)
+            if verbose:
+                print(f"Segmentation: {crossing.size} epoch(s) spanning a recording boundary dropped")
+    epochs.load_data()
     onsets = epochs.events[:, 0].astype(int) - int(raw.first_samp)
     n_raw = raw.n_times
     art = ArtifactsEpochs(epochs)  # default epoch parameters (define_bcbt_epochs_config.json)

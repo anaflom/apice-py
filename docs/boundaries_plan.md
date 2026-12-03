@@ -225,6 +225,10 @@ variance jump at the join and known artifacts near it.
      `Filter`, so per part with edge padding.)*
 6. **Epochs:** drop boundary-crossing epochs.
    - Test: an epoch over the join is dropped and logged.
+   - *(Done in `artifacts_sync_epochs.segment`, used by
+     `compute_epochs_and_evoked`: epochs whose samples include both sides of
+     a boundary are dropped before the masks are copied, with the drop-log
+     reason `"boundary"`, whatever `reject_by_annotation`.)*
 7. **Pipeline:** `boundaries="auto"` default, docs (`docs/pipeline.md`,
    README), smoke test on a concatenated recording.
 8. **Real-data check:** ds002718 sub-002 (EEGLAB, 6 runs joined by

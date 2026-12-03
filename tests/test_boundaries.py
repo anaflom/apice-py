@@ -577,3 +577,25 @@ def test_segment_spline_intervals_do_not_cross_boundary(monkeypatch):
     quiet(AC.SegmentSphericalSplineInterpolation(baseline=None, parallelize_mode="channels").correct, r)
     assert seen and all(e <= b or st >= b for st, e in seen), seen
     assert any(e == b for st, e in seen) and any(st == b for st, e in seen)
+
+
+# ------------------------------------------------------------------ step 6: epochs
+@pytest.mark.parametrize("reject_by_annotation", [False, True])
+def test_epochs_spanning_a_boundary_are_dropped(reject_by_annotation):
+    from apice.artifacts_structure import ArtifactsRaw
+    raw, _ = _jump_raw()
+    b = 7500
+    art = ArtifactsRaw.from_raw(raw, verbose=False)
+    # epoch window [-50, +200] samples (tmin -0.2 s, tmax 0.8 s at 250 Hz)
+    onsets = [2000, b - 100, b + 20, b + 50, 10000]
+    events = np.c_[onsets, np.zeros(5, int), np.ones(5, int)]
+    with contextlib.redirect_stdout(io.StringIO()):
+        epochs, eart = art.segment(raw, events, {"x": 1}, reject_by_annotation=reject_by_annotation,
+                                   tmin=-0.2, tmax=0.8, baseline=None, preload=True, verbose=False)
+    # b + 50 starts exactly at the boundary (first sample of part 2): kept
+    assert epochs.events[:, 0].tolist() == [2000, b + 50, 10000]
+    reasons = [r for r in epochs.drop_log if r]
+    assert len(reasons) == 2
+    if not reject_by_annotation:
+        assert all(r == ("boundary",) for r in reasons)
+    assert np.asarray(eart.BCT).shape[0] == 3
