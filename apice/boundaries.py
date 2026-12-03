@@ -36,6 +36,11 @@ BOUNDARY_PATTERNS = ("boundary", "bad boundary", "edge boundary", "new segment*"
 #: the default ``skip_by_annotation`` of ``raw.filter``.
 SEGMENT_SKIP = ("edge", "bad_acq_skip")
 
+#: Detectors compute their features per segment; a window longer than a
+#: segment is shortened to the segment, and segments shorter than this
+#: fraction of a detector's window are not computed (no marks there).
+MIN_WINDOW_FRACTION = 0.5
+
 _BAD = "BAD boundary"
 _EDGE = "EDGE boundary"
 

@@ -108,6 +108,12 @@ Nothing in `apice/` reads boundary annotations.
 - **`Filter`:** pass `skip_by_annotation=('edge', 'bad_acq_skip')`
   explicitly, exposed as a parameter, and keep it the pipeline default.
   After 3.1 this covers EEGLAB files too.
+- **Padding at segment edges:** `Filter` passes `pad='edge'` (`FILTER_PAD`,
+  as EEGLAB `firfilt`). With MNE's default `reflect_limited`, slow drifts in
+  the last ~2 s of each segment were inflated (face sub-002, 0.1–40 Hz: RMS
+  37.6 µV in the last 2 s vs 28.4 µV mid-segment; 29.4 µV with `edge`) and
+  then marked as artifacts (BT within ±2 s of boundaries 8.6 % vs 3.3 %
+  without boundaries; 3.2 % with `edge`).
 - **`ZapLine`:** chunk within segments (`_chunk_bounds` per segment, with
   the last chunk of a segment merged if it is too short). Line-frequency
   detection by Welch can stay pooled.
@@ -199,6 +205,12 @@ variance jump at the join and known artifacts near it.
    - Tests: the step at the join is not detected; artifact detection near
      the join matches detection in the separate recordings; thresholds equal
      the whole-recording thresholds.
+   - *(Done: `_per_segment` in `artifacts_detection.py` runs each
+     detector's feature function on a view of each segment (no copy) and
+     stitches the results; z-score / reference and thresholds stay on the
+     whole recording. Segments shorter than
+     `apice.boundaries.MIN_WINDOW_FRACTION` (0.5) of the detector window
+     get NaN features: no marks, left out of the thresholds.)*
 5. **Correction:** `epoch_if` from segments, target-PCA segments, spline
    blocks.
    - Tests: no spliced offset propagates across the join; corrected data

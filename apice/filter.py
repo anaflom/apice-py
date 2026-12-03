@@ -12,6 +12,10 @@ from joblib import Parallel, delayed
 
 from apice.boundaries import SEGMENT_SKIP, get_segments
 
+#: Padding at segment edges for ``raw.filter``: 'edge' repeats the edge
+#: sample, as EEGLAB firfilt does (MNE default: 'reflect_limited').
+FILTER_PAD = "edge"
+
 # %% CLASSES
 class Filter:
     """Apply low-pass and high-pass filters to MNE raw data.
@@ -34,7 +38,8 @@ class Filter:
     None
         Filtering is applied in place to ``raw`` during initialization.
     """
-    def __init__(self, raw, h_freq=40.0, l_freq=0.1, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP):
+    def __init__(self, raw, h_freq=40.0, l_freq=0.1, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP,
+                 pad=None):
         """Initialize filtering and apply configured filters in place.
 
         Parameters
@@ -53,6 +58,12 @@ class Filter:
             spans are left out (``apice.boundaries``). EEGLAB-style
             ``boundary`` annotations count only after
             ``apice.boundaries.normalize_boundaries``.
+        pad : str | None, default=None
+            Padding at the edges of each segment, passed to ``raw.filter``.
+            ``None`` uses ``FILTER_PAD`` (``'edge'``: repeat the edge sample,
+            like EEGLAB ``firfilt``). MNE's default (``'reflect_limited'``)
+            inflates slow drifts at segment ends, which then get marked as
+            artifacts.
 
         Returns
         -------
@@ -67,12 +78,14 @@ class Filter:
                   f"frequency ({nyquist} Hz); low-pass filter skipped.")
             h_freq = None
         if h_freq:
-            self.low_pass(raw, f_cutoff=h_freq, n_jobs=n_jobs, skip_by_annotation=skip_by_annotation)
+            self.low_pass(raw, f_cutoff=h_freq, n_jobs=n_jobs, skip_by_annotation=skip_by_annotation,
+                          pad=pad)
         if l_freq:
-            self.high_pass(raw, f_cutoff=l_freq, n_jobs=n_jobs, skip_by_annotation=skip_by_annotation)
+            self.high_pass(raw, f_cutoff=l_freq, n_jobs=n_jobs, skip_by_annotation=skip_by_annotation,
+                           pad=pad)
 
     @staticmethod
-    def high_pass(raw, f_cutoff=0.1, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP):
+    def high_pass(raw, f_cutoff=0.1, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP, pad=None):
         """Apply a high-pass FIR filter to raw data in place.
 
         Parameters
@@ -83,6 +96,10 @@ class Filter:
             High-pass cutoff frequency in Hz.
         n_jobs : int, default=-1
             Number of jobs used by MNE.
+        skip_by_annotation : tuple of str, default=('edge', 'bad_acq_skip')
+            Annotations delimiting the segments filtered separately.
+        pad : str | None, default=None
+            Padding at segment edges; ``None`` uses ``FILTER_PAD`` (see ``Filter``).
 
         Returns
         -------
@@ -91,11 +108,12 @@ class Filter:
         """
 
         raw.load_data().filter(l_freq=f_cutoff, h_freq=None, n_jobs=n_jobs,
-                               skip_by_annotation=list(skip_by_annotation))
+                               skip_by_annotation=list(skip_by_annotation),
+                               pad=FILTER_PAD if pad is None else pad)
         return
 
     @staticmethod
-    def low_pass(raw, f_cutoff=40.0, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP):
+    def low_pass(raw, f_cutoff=40.0, n_jobs=-1, skip_by_annotation=SEGMENT_SKIP, pad=None):
         """Apply a low-pass FIR filter to raw data in place.
 
         Parameters
@@ -106,6 +124,10 @@ class Filter:
             Low-pass cutoff frequency in Hz.
         n_jobs : int, default=-1
             Number of jobs used by MNE.
+        skip_by_annotation : tuple of str, default=('edge', 'bad_acq_skip')
+            Annotations delimiting the segments filtered separately.
+        pad : str | None, default=None
+            Padding at segment edges; ``None`` uses ``FILTER_PAD`` (see ``Filter``).
 
         Returns
         -------
@@ -114,7 +136,8 @@ class Filter:
         """
 
         raw.load_data().filter(l_freq=None, h_freq=f_cutoff, n_jobs=n_jobs,
-                               skip_by_annotation=list(skip_by_annotation))
+                               skip_by_annotation=list(skip_by_annotation),
+                               pad=FILTER_PAD if pad is None else pad)
         return
 
 

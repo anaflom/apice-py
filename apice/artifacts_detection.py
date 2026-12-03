@@ -32,6 +32,83 @@ def _breaks(raw):
     return getattr(getattr(raw, "artifacts", None), "breaks", None)
 
 
+class _ArtifactsView:
+    """The masks of an ``ArtifactsRaw`` restricted to samples ``[s, e)``
+    (read-only views, for features computed on one segment)."""
+
+    def __init__(self, art, s, e):
+        self.BCT = art.BCT[..., s:e]
+        self.BT = art.BT[..., s:e]
+        self.BC = art.BC
+        self.n_channels = art.n_channels
+        self.n_samples = e - s
+        self.n_epochs = 1
+        self.ch_names = getattr(art, "ch_names", None)
+
+
+class _SegmentView:
+    """A continuous Raw restricted to samples ``[s, e)``: what the feature
+    functions of the detectors read (``_data``, ``info``, ``times``,
+    ``get_data``, ``artifacts``), without copying the data."""
+    preload = True
+
+    def __init__(self, raw, s, e):
+        self._data = raw._data[..., s:e]
+        self.info = raw.info
+        self.ch_names = raw.ch_names
+        self.times = raw.times[s:e]
+        art = getattr(raw, "artifacts", None)
+        if art is not None:
+            self.artifacts = _ArtifactsView(art, s, e)
+
+    def get_data(self):
+        return self._data
+
+    def get_data_size(self):
+        return self._data.shape[0], self._data.shape[1], 1
+
+
+def _per_segment(raw, func, *args, window=None):
+    """Compute a detector feature ``func(raw, *args)`` separately on each
+    segment between recording boundaries (``apice.boundaries``) and stitch
+    the results along time, so that no window, running average or difference
+    crosses a boundary. Thresholds are then computed on the whole recording.
+
+    A window longer than a segment is shortened to the segment (the feature
+    functions use a single window then). Segments shorter than
+    ``MIN_WINDOW_FRACTION`` of ``window`` (seconds) are not computed: NaN,
+    which is never marked and is left out of the relative thresholds.
+    Epochs, or Raw without boundaries: ``func(raw, *args)``.
+    """
+    from apice.boundaries import MIN_WINDOW_FRACTION
+    breaks = _breaks(raw)
+    if breaks is None or not len(breaks) or np.ndim(raw._data) != 2:
+        return func(raw, *args)
+    n_ch, n = raw._data.shape
+    edges = [0, *sorted(int(b) for b in breaks if 0 < b < n), n]
+    sf = raw.info["sfreq"]
+    outs, skipped = None, 0
+    for s, e in zip(edges[:-1], edges[1:]):
+        if window and (e - s) / sf < MIN_WINDOW_FRACTION * window:
+            skipped += 1
+            continue
+        res = func(_SegmentView(raw, s, e), *args)
+        single = not isinstance(res, tuple)
+        res = (res,) if single else res
+        if outs is None:
+            outs = [np.full(r.shape[:-1] + (n,), np.nan) for r in res]
+        for o, r in zip(outs, res):
+            o[..., s:e] = r
+    if skipped:
+        print(f"-- {skipped} segment(s) shorter than {MIN_WINDOW_FRACTION:g} x the {window} s "
+              "window: not computed (no marks)")
+    if outs is None:   # every segment too short
+        res = func(raw, *args)
+        single = not isinstance(res, tuple)
+        outs = [np.full(np.shape(r), np.nan) for r in ((res,) if single else res)]
+    return outs[0] if single else tuple(outs)
+
+
 def _is_number(x):
     """True for a real scalar (Python or numpy int/float), False for bools and sequences."""
     return isinstance(x, numbers.Real) and not isinstance(x, (bool, np.bool_))
@@ -244,7 +321,7 @@ class Amplitude(DetectionMethod):
         raw = self._steps_pre_compute(raw)
         
         # Compute
-        self._data = self.amplitude(raw)
+        self._data = _per_segment(raw, self.amplitude)
         
         # steps after computation
         raw = self._steps_post_compute(raw)
@@ -337,7 +414,9 @@ class RunningAverage(DetectionMethod):
         raw = self._steps_pre_compute(raw)
         
         # Compute
-        self._data_fast, self._data_diff = self.runningaverage(raw, self.params_compute['fast_wind'], self.params_compute['slow_wind'])
+        self._data_fast, self._data_diff = _per_segment(raw, self.runningaverage, self.params_compute['fast_wind'],
+                                                        self.params_compute['slow_wind'],
+                                                        window=self.params_compute['slow_wind'])
         
         # steps after computation
         raw = self._steps_post_compute(raw)
@@ -503,7 +582,8 @@ class TimeVariance(DetectionMethod):
         raw = self._steps_pre_compute(raw)
         
         # Compute
-        self._data = self.timevariance(raw, self.params_compute['time_window'], self.params_compute['time_window_step'])
+        self._data = _per_segment(raw, self.timevariance, self.params_compute['time_window'],
+                                  self.params_compute['time_window_step'], window=self.params_compute['time_window'])
         
         # steps after computation
         raw = self._steps_post_compute(raw)
@@ -631,7 +711,8 @@ class MaxChange(DetectionMethod):
         raw = self._steps_pre_compute(raw)
         
         # Compute
-        self._data = maxchange(raw, self.params_compute['time_window'], self.params_compute['time_window_step'])
+        self._data = _per_segment(raw, maxchange, self.params_compute['time_window'],
+                                  self.params_compute['time_window_step'], window=self.params_compute['time_window'])
         
         # steps after computation
         raw = self._steps_post_compute(raw)
@@ -725,7 +806,8 @@ class CrossElectrodesOutlier(DetectionMethod):
         raw = self._steps_pre_compute(raw)
         
         # Compute
-        self._data = self.acrosselectrodesoutlier(raw, self.params_compute['time_window'], self.params_compute['time_window_step'])
+        self._data = _per_segment(raw, self.acrosselectrodesoutlier, self.params_compute['time_window'],
+                                  self.params_compute['time_window_step'], window=self.params_compute['time_window'])
         
         # steps after computation
         raw = self._steps_post_compute(raw)
@@ -856,7 +938,9 @@ class Power(DetectionMethod):
         raw = self._steps_pre_compute(raw)
         
         # Compute
-        self._data = self.powerperband(raw, self.params_compute['time_window'], self.params_compute['time_window_step'], self.params_compute['freq_band'])
+        self._data = _per_segment(raw, self.powerperband, self.params_compute['time_window'],
+                                  self.params_compute['time_window_step'], self.params_compute['freq_band'],
+                                  window=self.params_compute['time_window'])
         
         # steps after computation
         raw = self._steps_post_compute(raw)
@@ -989,7 +1073,9 @@ class ChannelCorr(DetectionMethod):
         raw = self._steps_pre_compute(raw)
         
         # Compute
-        self._data = self.chennelscorr(raw, self.params_compute['time_window'], self.params_compute['time_window_step'], self.params_compute['top_channel_corr'])
+        self._data = _per_segment(raw, self.chennelscorr, self.params_compute['time_window'],
+                                  self.params_compute['time_window_step'], self.params_compute['top_channel_corr'],
+                                  window=self.params_compute['time_window'])
         
         # steps after computation
         raw = self._steps_post_compute(raw)
@@ -1109,9 +1195,9 @@ class FlatChannel(DetectionMethod):
         raw = self._steps_pre_compute(raw)
         
         # Compute
-        self._data = self.flatchannel(raw, self.params_compute['time_window'], 
-                                      self.params_compute['time_window_step'],
-                                      self.params_compute['min_change'])
+        self._data = _per_segment(raw, self.flatchannel, self.params_compute['time_window'],
+                                  self.params_compute['time_window_step'], self.params_compute['min_change'],
+                                  window=self.params_compute['time_window'])
         
         # steps after computation
         raw = self._steps_post_compute(raw)

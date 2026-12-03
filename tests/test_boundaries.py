@@ -193,6 +193,20 @@ def test_apice_filter_per_segment_after_normalize():
     np.testing.assert_allclose(raw.get_data(), np.c_[parts[0].get_data(), parts[1].get_data()], atol=1e-12)
 
 
+def test_apice_filter_uses_edge_padding():
+    # 'edge' padding (EEGLAB firfilt) by default; MNE's default reflect padding differs at segment ends
+    from apice.filter import FILTER_PAD, Filter
+    assert FILTER_PAD == "edge"
+    raw, _ = _two_parts()
+    normalize_boundaries(raw, verbose=False)
+    got = raw.copy()
+    Filter(got, l_freq=0.5, h_freq=30, n_jobs=1)
+    exp = raw.copy().filter(None, 30, pad="edge", verbose="ERROR").filter(0.5, None, pad="edge", verbose="ERROR")
+    mne_default = raw.copy().filter(None, 30, verbose="ERROR").filter(0.5, None, verbose="ERROR")
+    np.testing.assert_allclose(got.get_data(), exp.get_data(), atol=1e-12)
+    assert np.abs(got.get_data() - mne_default.get_data()).max() > 1e-7
+
+
 def test_zapline_chunks_within_segments():
     from apice.filter import ZapLine
     bounds, n_short = ZapLine._segment_chunk_bounds(np.array([[0, 1000], [1000, 1100], [1100, 9000]]),
@@ -349,3 +363,106 @@ def test_mask_post_detection_class_uses_breaks():
     finally:
         del raw.artifacts
     assert changed[1, 2440:2490].all() and not changed[1, 2500:].any()
+
+
+# ------------------------------------------------------------------ step 4: detector features per segment
+import apice.artifacts_detection as AD  # noqa: E402
+
+
+def _jump_raw(n_part=int(30 * SF), n_ch=8, seed=5):
+    """Two parts with unrelated statistics (level and variance jump) joined by
+    a boundary; returns the joined Raw (normalized) and the two parts."""
+    rng = np.random.default_rng(seed)
+    info = mne.create_info([f"E{i}" for i in range(n_ch)], SF, "eeg")
+    common = rng.standard_normal((2, n_part))
+    x1 = rng.standard_normal((n_ch, n_part)) * 5e-6 + np.outer(np.ones(n_ch), common[0]) * 3e-6
+    x2 = (rng.standard_normal((n_ch, n_part)) * 10e-6 + np.outer(np.ones(n_ch), common[1]) * 3e-6
+          + rng.uniform(80e-6, 120e-6, (n_ch, 1)))
+    parts = [mne.io.RawArray(x, info.copy(), verbose="ERROR") for x in (x1, x2)]
+    raw = mne.io.RawArray(np.c_[x1, x2], info.copy(), verbose="ERROR")
+    _add(raw, [n_part / SF], ["boundary"])
+    normalize_boundaries(raw, verbose=False)
+    return raw, parts
+
+
+def _features(det, raw, art=None):
+    if art is not None:
+        raw.artifacts = art
+    try:
+        det.compute(raw)
+    finally:
+        if art is not None:
+            del raw.artifacts
+    return [getattr(det, a) for a in ("_data", "_data_fast", "_data_diff") if hasattr(det, a)]
+
+
+DETECTORS = [
+    lambda: AD.Amplitude(verbose=False),
+    lambda: AD.RunningAverage(verbose=False),
+    lambda: AD.TimeVariance(verbose=False),
+    lambda: AD.MaxChange(verbose=False),
+    lambda: AD.Power(time_window=4, time_window_step=2, verbose=False),
+    lambda: AD.ChannelCorr(time_window=4, time_window_step=2, verbose=False),
+    lambda: AD.FlatChannel(time_window=4, time_window_step=2, verbose=False),
+]
+
+
+@pytest.mark.parametrize("make", DETECTORS)
+def test_detector_features_equal_separate_parts(make):
+    from apice.artifacts_structure import ArtifactsRaw
+    raw, parts = _jump_raw()
+    art = ArtifactsRaw.from_raw(raw, verbose=False)
+    joined = _features(make(), raw, art)
+    sep = [_features(make(), p) for p in parts]
+    for k, f in enumerate(joined):
+        np.testing.assert_allclose(f, np.c_[sep[0][k], sep[1][k]], rtol=1e-10, atol=1e-18)
+
+
+def test_cross_electrodes_windows_do_not_cross():
+    # z-scored over the whole recording, so not equal to separate parts; but
+    # each segment's value only depends on its own samples
+    from apice.artifacts_structure import ArtifactsRaw
+    raw, _ = _jump_raw()
+    art = ArtifactsRaw.from_raw(raw, verbose=False)
+    a = _features(AD.CrossElectrodesOutlier(verbose=False), raw, art)[0]
+    raw2 = raw.copy()
+    raw2._data[:, 7500:] = raw2._data[:, 7500:][:, ::-1]     # change only segment 2
+    b = _features(AD.CrossElectrodesOutlier(verbose=False), raw2, art)[0]
+    sd = lambda r: r._data.std(axis=1, keepdims=True)    # same global SD: reversal keeps it
+    np.testing.assert_allclose(sd(raw), sd(raw2))
+    np.testing.assert_allclose(a[:, :7500], b[:, :7500])
+
+
+def test_level_jump_at_boundary_not_flagged():
+    from apice.artifacts_structure import ArtifactsRaw
+    raw, _ = _jump_raw()
+    b = 7500
+    flagged = {}
+    for with_breaks in (False, True):
+        art = ArtifactsRaw.from_raw(raw, verbose=False)
+        if not with_breaks:
+            art.breaks = np.array([], int)
+        det = AD.MaxChange(verbose=False)
+        raw.artifacts = art
+        try:
+            det.compute(raw)
+            _, bct = det.reject(raw)
+        finally:
+            del raw.artifacts
+        flagged[with_breaks] = np.asarray(bct)[:, b - 10:b + 10].mean()
+    assert flagged[False] > 0.5, flagged  # the jump looks like an artifact across the boundary
+    assert flagged[True] < 0.05, flagged   # per segment it is not there
+
+
+def test_short_segment_not_computed():
+    from apice.artifacts_structure import ArtifactsRaw
+    raw, _ = _jump_raw()
+    # an extra boundary 1 s before the end: a 1 s segment (< 0.5 x 4 s window)
+    _add(raw, [raw.times[-1] + 1 / SF - 1.0], ["boundary"])
+    normalize_boundaries(raw, verbose=False)
+    art = ArtifactsRaw.from_raw(raw, verbose=False)
+    f = _features(AD.Power(time_window=4, time_window_step=2, verbose=False), raw, art)[0]
+    assert np.isnan(f[:, -250:]).all() and not np.isnan(f[:, :-250]).any()
+    # a 1 s segment with a 1.5 s window (>= 50 %): computed with one 1 s window
+    f = _features(AD.Power(time_window=1.5, time_window_step=0.5, verbose=False), raw, art)[0]
+    assert not np.isnan(f).any()
