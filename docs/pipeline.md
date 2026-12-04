@@ -330,7 +330,7 @@ Channel-wise spline interpolation is instantaneous and needs no change. `BAD_ACQ
   | Corrected channel-time | 11.2 % | 10.2 % |
   | RMS last / first 2 s of each run (mid-run 20.6 µV) | 22.1 / 18.5 µV | 43.1 / 42.7 µV |
 
-  With `None` the filters spread each jump between runs over the neighbouring seconds, which are then marked; with `'auto'` the jump stays a one-sample step. Data more than 30 s from any boundary also differ between the two runs (RMS 8 µV, data 23 µV), consistent with splicing offsets that restart at each run and the per-run drift correction; not examined further.
+  With `None` the filters spread each jump between runs over the neighbouring seconds, which are then marked; with `'auto'` the jump stays a one-sample step. Data more than 30 s from any boundary also differ between the two runs (RMS 8 µV, data 23 µV). This is not an effect of the boundaries themselves: the bad-channel detection uses 10 s windows every 5 s, and with `'auto'` each run starts its own window grid; the runs here start at 491, 988, 1493, 1986 and 2491 s, which are not multiples of 5 s, so from the second run on every window covers slightly different data. The masks then differ in 0.2–0.5 % of the samples, and the corrections built on them differ (Target PCA, then the segment-wise spline, which accounts for most of the difference). The first run, whose grid is the same in both modes, differs by only 0.1 µV (median). Running `None` on the same recording started 2 s later (grid shifted, no boundaries) gives the same difference (7.6 vs 7.7 µV RMS of 1 s means), so this is how much APICE's output depends on where its detection windows fall, not something added by the boundary handling.
 
 ---
 

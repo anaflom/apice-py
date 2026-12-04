@@ -310,10 +310,6 @@ If you use APICE-Py in your research, please cite:
 ---
 ## 🗺️ Planned work
 
-- TO CHECK: with recording boundaries, data far from any boundary (> 30 s) differ between
-  `boundaries='auto'` and `None` (RMS 8 µV, data 23 µV, one development recording; see
-  [pipeline docs §1.7](docs/pipeline.md)). Possibly splicing offsets restarting at each run
-  and the per-run drift correction; not yet examined.
 - Max-change detector: mark only the samples between the window minimum and maximum (plus a
   margin) instead of the whole window.
 - Thresholds: mixture models giving per-sample artifact probabilities that can be combined
