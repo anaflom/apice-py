@@ -309,9 +309,17 @@ If you use APICE-Py in your research, please cite:
 ---
 ## 🗺️ Planned work
 
-- Validation of v0.2.0 on held-out recordings and public datasets; then removal of
-  `splice_method='1_legacy_buggy'` (kept only to compare with the original APICE; it warns
-  when used).
+- TO DO: mark and unmark bad epochs from the epochs plot. `epochs.plot()` neither shows
+  APICE's bad epochs (kept in the data, flagged in `metadata['apice_bad']`) nor reports the
+  clicks: on close MNE drops the clicked epochs (`'USER'` in `drop_log`), and
+  `ArtifactsEpochs.align_to` then only removes them, without recording a manual rejection.
+  Plan: an APICE plot that opens with APICE's bad epochs marked and, on close, records the
+  changes as manual decisions (marked → bad, reason 'manual'; unmarked → good) instead of
+  dropping them.
+- TO CHECK: with recording boundaries, data far from any boundary (> 30 s) differ between
+  `boundaries='auto'` and `None` (RMS 8 µV, data 23 µV, one development recording; see
+  [pipeline docs §1.7](docs/pipeline.md)). Possibly splicing offsets restarting at each run
+  and the per-run drift correction; not yet examined.
 - Max-change detector: mark only the samples between the window minimum and maximum (plus a
   margin) instead of the whole window.
 - Thresholds: mixture models giving per-sample artifact probabilities that can be combined

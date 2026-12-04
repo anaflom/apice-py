@@ -78,8 +78,7 @@ def main():
     # Target PCA and the segment-wise spline splice the corrected segments to the data around them
     # and then correct the drifts the splicing leaves:
     # - splice_method: 1 (default; per channel, only the channels corrected at each segment boundary),
-    #   'adaptive', 'trend', None (no splicing); '1_legacy_buggy' = the original APICE method 1, for
-    #   comparison only (it also shifts channels that were not corrected).
+    #   'adaptive', 'trend', None (no splicing).
     # - splice_max_gap: corrected segments longer than this (s) are only aligned at their edges and do not
     #   shift the data after them (None: no limit).
     # - splice_undecidable / splice_step_k: only used by splice_method='adaptive'.

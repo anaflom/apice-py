@@ -128,12 +128,6 @@ def test_spline_segments_method1_leaves_uncorrected_channels_untouched(placement
     assert len(untouched) > 20
     np.testing.assert_array_equal(after[untouched], before[untouched])
 
-    r2, *_ = _setup(placement)
-    cfg["splice_method"] = "1_legacy_buggy"
-    with pytest.warns(UserWarning, match="bug"):
-        quiet(step, r2, "correct_spline_segments", cfg=cfg)
-    assert np.abs(r2.get_data()[untouched] - before[untouched]).max() > 0
-
 
 def test_drift_correction_inside_the_spline_segment_correction():
     """The 'baseline' setting: high-pass after the correction (default), none

@@ -56,14 +56,7 @@ def _print_header(header, separator="="):
 
 # %% FUNCTIONS FOR SPLICING
 
-SPLICE_METHODS = (1, '1_legacy_buggy', 'trend', 'adaptive')
-
-LEGACY_METHOD1_WARNING = (
-    "splice_method='1_legacy_buggy' reproduces a bug of the original APICE method 1: at every segment "
-    "boundary it also shifts channels that were not corrected there, so offsets accumulate in good "
-    "data (more false alarms in the next detection). Kept only for comparison; it will be removed. "
-    "Use splice_method=1.")
-
+SPLICE_METHODS = (1, 'trend', 'adaptive')
 
 def _segment_bounds(raw, n_samples):
     """``[start, stop)`` of the parts between recording boundaries.
@@ -105,7 +98,7 @@ def _splice_segments(data, bad_if, epoch_if, bct=None, bt=None, bc=None, method=
         Bad-time mask.
     bc : numpy.ndarray | None, default=None
         Bad-channel mask.
-    method : {1, '1_legacy_buggy', 'trend', 'adaptive'} | None, default=1
+    method : {1, 'trend', 'adaptive'} | None, default=1
         Splicing strategy.
 
         - ``1`` (default): APICE / MATLAB ``eega_splicesgments1``, per
@@ -117,14 +110,10 @@ def _splice_segments(data, bad_if, epoch_if, bct=None, bt=None, bc=None, method=
           artifacts (a permanent jump of the baseline where only the jump is
           marked as bad), at the price of also shifting good data after
           transient artifacts. Channels not corrected at a boundary are not
-          changed there. See ``_splice_segments1``.
-        - ``'1_legacy_buggy'``: method 1 as in the original APICE (MATLAB):
-          at every boundary all channels that are good before it are shifted,
-          including channels that were not corrected (in the segment-wise
-          spline correction a boundary is wherever the set of bad channels
-          changes, so these shifts accumulate as a random walk in good data).
-          This is a bug; kept only for comparison and to be removed. Emits a
-          warning. See ``_splice_segments1_legacy_buggy``.
+          changed there (the original APICE shifted every channel good
+          before the boundary, a bug: in the segment-wise spline correction a
+          boundary is wherever the set of bad channels changes, so the shifts
+          accumulated as a random walk in good data). See ``_splice_segments1``.
         - ``'trend'``: only the corrected samples change. The low-order
           trend of each corrected segment (per channel) is replaced by a
           robust trend fitted to the good data on both sides of it
@@ -152,8 +141,8 @@ def _splice_segments(data, bad_if, epoch_if, bct=None, bt=None, bc=None, method=
         Boolean (channels, samples) mask of corrected samples, used by
         ``1``, ``'trend'`` and ``'adaptive'`` to know which channels changed
         in each segment. If None, all channels in ``bad_if`` segments are
-        considered corrected (method 1 then behaves as ``'1_legacy_buggy'``;
-        callers with several channels should pass it).
+        considered corrected (method 1 then behaves as the original APICE
+        method 1; callers with several channels should pass it).
     window, guard : int, default=250, 5
         Samples per side used for the trend fit, and samples skipped next to
         the segment (``'trend'`` only). Callers pass ~1 s and ~20 ms.
@@ -217,10 +206,6 @@ def _splice_segments(data, bad_if, epoch_if, bct=None, bt=None, bc=None, method=
     elif method == 1:
         dN = _splice_segments1(data, bad_if, epoch_if, bct=bct, bt=bt, bc=bc,
                                corrected=corrected, max_gap=max_gap, stats=stats)
-    elif method == '1_legacy_buggy':
-        warnings.warn(LEGACY_METHOD1_WARNING, UserWarning, stacklevel=2)
-        dN = _splice_segments1_legacy_buggy(data, bad_if, epoch_if, bct=bct, bt=bt, bc=bc,
-                                            max_gap=max_gap, stats=stats)
     elif method == 'trend':
         dN = _splice_segments_trend(data, bad_if, epoch_if, bct=bct, bt=bt, bc=bc,
                                     corrected=corrected, window=window, guard=guard,
@@ -691,8 +676,8 @@ def _splice_segments1(data, bad_if, epoch_if, bct=None, bt=None, bc=None, correc
     boundary. Between two such boundaries the channel's data are shifted as
     one block, so a shift carries over to all its later data, as in the
     original. Channels not corrected at a boundary are not changed there
-    (the original shifted every channel that was good before the boundary;
-    see ``_splice_segments1_legacy_buggy``).
+    (the original shifted every channel that was good before the boundary,
+    so offsets accumulated in good data; removed after validation).
 
     - Good before the boundary: the data from the boundary to the channel's
       next boundary are shifted to start at the previous sample.
@@ -717,7 +702,7 @@ def _splice_segments1(data, bad_if, epoch_if, bct=None, bt=None, bc=None, correc
     corrected : numpy.ndarray | None, default=None
         Boolean (channels, samples) mask of corrected samples. None: all
         channels are considered corrected in every ``bad_if`` segment (same
-        result as the legacy method).
+        result as the original APICE method 1).
     max_gap : int | None, default=None
         Longest corrected segment (samples) after which the data are shifted.
     stats : dict | None, default=None
@@ -787,127 +772,6 @@ def _splice_segments1(data, bad_if, epoch_if, bct=None, bt=None, bc=None, correc
                         dN[ch, x] = dN[ch, x] - p * (x - x[0])
     return dN
 
-
-def _splice_segments1_legacy_buggy(data, bad_if, epoch_if, bct=None, bt=None, bc=None, max_gap=None,
-                                   stats=None):
-    """Method 1 as in the original APICE (MATLAB ``eega_splicesgments1``). BUGGY.
-
-    Kept only for comparison; to be removed. At every boundary it shifts all
-    channels that are good before it, including channels that were not
-    corrected there, so in the segment-wise spline correction (boundaries
-    wherever the set of bad channels changes) offsets accumulate in good data
-    as a random walk. Use ``_splice_segments1``.
-
-    With ``max_gap`` (samples), a corrected segment (from ``bad_if``) longer
-    than that does not shift the data after it: the data after it keep their
-    level and the segment is ramped linearly so that its end meets them (its
-    start is still aligned to the data before it). Counted as 'long' in
-    ``stats`` (per channel).
-
-    Parameters
-    ----------
-    data : numpy.ndarray
-        Data to splice.
-    bad_if : numpy.ndarray
-        Segment start/end boundaries.
-    epoch_if : numpy.ndarray
-        Epoch start/end boundaries.
-    bct : numpy.ndarray | None, default=None
-        Bad-channel-time mask.
-    bt : numpy.ndarray | None, default=None
-        Bad-time mask.
-    bc : numpy.ndarray | None, default=None
-        Bad-channel mask.
-    max_gap : int | None, default=None
-        Longest corrected segment (samples) after which the data are shifted.
-    stats : dict | None, default=None
-        If given, ``stats['long']`` is incremented per channel and long segment.
-
-    Returns
-    -------
-    dN : numpy.ndarray
-        Data after segment alignment.
-    """
-    data, bad_if, epoch_if, bct, bt, bc, I_all, F_all, Epoch_I, Epoch_F = _prepare_data_for_splicing(data, bad_if, epoch_if, bct, bt, bc)
-    if stats is not None:
-        stats.setdefault('long', 0)
-
-    def _is_long_segment(a, b):
-        # [a, b) lies inside one corrected segment longer than max_gap
-        if max_gap is None or b - a <= max_gap:
-            return False
-        return bool(np.any((np.ravel(I_all) <= a) & (np.ravel(F_all) >= b)))
-    
-    # Splice Segments
-    dN = data.copy()
-    
-    n_epochs = np.size(Epoch_I)
-    if np.size(I_all) > 0:
-        
-        for iep in range(n_epochs):
-            
-            sample_I = I_all[(I_all >= Epoch_I[iep]) & (I_all <= Epoch_F[iep])]
-            sample_F = F_all[(F_all >= Epoch_I[iep]) & (F_all <= Epoch_F[iep])]
-            # boundaries of THIS epoch only (as in the MATLAB eega_splicesgments1);
-            # using all epochs' limits aligned each epoch to the end of the previous one
-            the_I = np.unique(np.hstack([Epoch_I[iep], sample_I, sample_F, Epoch_F[iep]]))
-            the_I = np.asarray(the_I, dtype=int)
-    
-            if np.size(the_I) > 2:
-                
-                for kk in np.arange(1, np.size(the_I) - 1):
-    
-                    # Identify which electrodes are fine and which ones are bad in the previous segment
-                    if bt[the_I[kk] - 1]:  # If the previous segment is bad, all electrodes are bad
-                        id_good_electrode = np.full(np.shape(dN)[0], False)
-                        id_bad_electrode = np.full(np.shape(dN)[0], True)
-                    else:
-                        id_good_electrode = bct[:, the_I[kk] - 1]==False 
-                        id_bad_electrode = bct[:, the_I[kk] - 1]
-                    
-                    # Align the segments of the electrodes with good data in 
-                    # previous segment with the previous segment 
-                    # Align the segments of the electrodes with good data in
-                    # previous segment with the previous segment
-                    if np.any(np.logical_and(id_good_electrode,  bc==False)):
-                        el = np.logical_and(id_good_electrode,  bc==False)
-                        if _is_long_segment(the_I[kk - 1], the_I[kk]):
-                            # long corrected segment: keep the level of the data
-                            # after it and ramp the segment to meet them
-                            a, b = the_I[kk - 1], the_I[kk]
-                            delta = data[el, b] - dN[el, b - 1]
-                            ramp = np.arange(b - a) / max(b - a - 1, 1)
-                            dN[el, a:b] = dN[el, a:b] + np.outer(delta, ramp)
-                            if stats is not None:
-                                stats['long'] += int(np.sum(el))
-                        else:
-                            yadd = dN[el, the_I[kk] - 1] - data[el, the_I[kk]]
-                            dN[el, the_I[kk]:the_I[kk+1]] = data[el, the_I[kk]:the_I[kk+1]] + np.tile(yadd, (the_I[kk+1]-the_I[kk], 1)).T
-    
-                    # If the previous segment is bad, align the previous  
-                    # segment (the one with bad data, kk-1) to the surronfing  
-                    # ones (kk-2 and kk) by fitting a linear trend
-                    if np.any(np.logical_and(id_bad_electrode,  bc==False)):
-                        el = np.logical_and(id_bad_electrode,  bc==False)
-                        el = np.asarray(np.where(el)[0])
-                        for i in el:
-                            # ramp over the contiguous bad run that ends at
-                            # this boundary only (bug review #2: the ramp used
-                            # to start at the previous boundary, tilting the
-                            # good data before the bad run)
-                            bad_i = np.logical_or(bt, bct[i, :])
-                            r0 = the_I[kk] - 1
-                            while r0 - 1 >= the_I[kk - 1] and bad_i[r0 - 1]:
-                                r0 -= 1
-                            x = np.arange(r0, the_I[kk])
-                            deltaX = x[-1] - x[0]
-                            if deltaX != 0:
-                                deltaN = dN[i, x[-1]] - dN[i, x[-1]+1]
-                                p = deltaN / deltaX
-                                dN[i, x] = dN[i, x] - p * (x - x[0])
-                                
-         
-    return dN
 
 # %% FUNCTIONS FOR PCA CORRECTION
 def _find_bad_segments_pca(bad_data, intertime, n_epochs, n_samples, mask, maxtime, bounds=None):
@@ -1823,7 +1687,7 @@ class TargetPCA(ArtCorrection):
         Channel selection strategy for PCA.
     all_epochs : str, default='all'
         Epoch selection strategy for PCA.
-    splice_method : {1, '1_legacy_buggy', 'trend', 'adaptive'} | None, default=1
+    splice_method : {1, 'trend', 'adaptive'} | None, default=1
         Splicing strategy applied after correction (see ``_splice_segments``).
     splice_undecidable : {'method1', 'edges'}, default='method1'
         With 'adaptive', how to splice segments without enough good data to
@@ -1933,7 +1797,7 @@ class TargetPCA(ArtCorrection):
             Channel selection mode.
         all_epochs : str, default='all'
             Epoch selection mode.
-        splice_method : {1, '1_legacy_buggy', 'trend', 'adaptive'} | None, default=1
+        splice_method : {1, 'trend', 'adaptive'} | None, default=1
             Splicing method for corrected segments.
         splice_undecidable : {'method1', 'edges'}, default='method1'
             With 'adaptive': splicing of undecidable segments.
@@ -2305,7 +2169,7 @@ class SegmentSphericalSplineInterpolation(ArtCorrection):
         Mask duration in seconds around bad segments.
     min_segment_time : float, default=0.200
         Minimum segment length in seconds for rejection regularization.
-    splice_method : {1, '1_legacy_buggy', 'trend', 'adaptive'} | None, default=1
+    splice_method : {1, 'trend', 'adaptive'} | None, default=1
         Splicing method after interpolation.
     splice_undecidable : {'method1', 'edges'}, default='method1'
         With 'adaptive', how to splice segments without enough good data to

@@ -1,4 +1,4 @@
-"""Splicing of corrected segments ('trend' default and legacy method 1).
+"""Splicing of corrected segments (method 1, 'trend', 'adaptive').
 
 See the 2026-11 splicing study: segment-only trend replacement leaves good
 data untouched and is robust to artifact edges missed by detection.
@@ -457,9 +457,6 @@ def test_method1_leaves_channels_not_corrected_untouched():
     y, corrected, bad_if, ep = _multichannel_case()
     out = _splice_segments(y, bad_if, ep, method=1, corrected=corrected, max_gap=SF)
     np.testing.assert_array_equal(out[2:], y[2:])
-    with pytest.warns(UserWarning, match="bug"):
-        old = _splice_segments(y, bad_if, ep, method="1_legacy_buggy", max_gap=SF)
-    assert np.abs(old[2:] - y[2:]).max() > 0
 
 
 def test_method1_aligns_corrected_channels_and_carries_the_shift():
@@ -477,9 +474,27 @@ def test_method1_aligns_corrected_channels_and_carries_the_shift():
     assert st["long"] == 1
 
 
+# Output of the original APICE method 1 (former splice_method='1_legacy_buggy',
+# removed after validation) on the cases below: sum and max of |change| per channel.
+LEGACY_REF = {
+    None: dict(long=0,
+               sum=[-0.00540132401441012, -0.00874760345273014, 0.00452665487421151,
+                    0.00100899528890806, 0.00236636489522593],
+               absmax=[2.8809136671762586e-06, 6.5256586561230298e-06, 2.1305024183124504e-06,
+                       3.0906083429217316e-06, 2.4552222533462586e-06]),
+    "SF": dict(long=10,
+               sum=[-0.00064994666873818, -0.00219824207856852, 0.0027854147663657,
+                    0.00012052362501446, 0.00085735386735344],
+               absmax=[2.5205284439831450e-06, 2.9242593265800102e-06, 1.9228771818395121e-06,
+                       2.2989762179275730e-06, 2.4552222533462586e-06]),
+}
+LEGACY_REF_SINGLE = dict(sum=-0.6054904754309105, absmax=0.00020308782031960927)
+
+
 def test_method1_without_corrected_mask_equals_legacy():
     """corrected=None: every channel counts as corrected in every segment, as
-    in the original (e.g. TargetPCA, which splices one channel at a time)."""
+    in the original (e.g. TargetPCA, which splices one channel at a time); the
+    result matches the original APICE method 1."""
     rng = np.random.default_rng(3)
     n_ch, n = 5, SF * 16
     y = np.cumsum(rng.normal(0, 1e-6, (n_ch, n)), axis=1)
@@ -491,18 +506,22 @@ def test_method1_without_corrected_mask_equals_legacy():
     bt[3000:3100] = True
     ep = np.array([[0, n // 2], [n // 2, n]])
     for max_gap in (None, SF):
-        st_new, st_old = {}, {}
-        new = _splice_segments(y, bad_if, ep, bct=bct, bt=bt, method=1, max_gap=max_gap, stats=st_new)
-        with pytest.warns(UserWarning):
-            old = _splice_segments(y, bad_if, ep, bct=bct, bt=bt, method="1_legacy_buggy",
-                                   max_gap=max_gap, stats=st_old)
-        np.testing.assert_allclose(new, old, rtol=0, atol=1e-18)
-        assert st_new == st_old
+        st = {}
+        new = _splice_segments(y, bad_if, ep, bct=bct, bt=bt, method=1, max_gap=max_gap, stats=st)
+        ref = LEGACY_REF[None if max_gap is None else "SF"]
+        np.testing.assert_allclose((new - y).sum(axis=1), ref["sum"], rtol=1e-9, atol=1e-15)
+        np.testing.assert_allclose(np.abs(new - y).max(axis=1), ref["absmax"], rtol=1e-9, atol=1e-15)
+        assert st == {"long": ref["long"]}
 
 
 def test_method1_single_channel_equals_legacy():
     x, y, I, F = _step_case()
     new = _splice(y, [[I, F]], 1)
-    with pytest.warns(UserWarning):
-        old = _splice(y, [[I, F]], "1_legacy_buggy")
-    np.testing.assert_array_equal(new, old)
+    np.testing.assert_allclose((new - y).sum(), LEGACY_REF_SINGLE["sum"], rtol=1e-9)
+    np.testing.assert_allclose(np.abs(new - y).max(), LEGACY_REF_SINGLE["absmax"], rtol=1e-9)
+
+
+def test_legacy_splice_method_removed():
+    x, y, I, F = _step_case()
+    with pytest.raises(ValueError, match="splice method"):
+        _splice(y, [[I, F]], "1_legacy_buggy")
