@@ -50,6 +50,7 @@ Changes since v0.1.0:
 - Everything else (masks, where each mark came from, thresholds, processing history) is saved in a sidecar file `<name>-apice.npz` next to the `.fif`; read and write both with `read_raw_apice` / `save_raw_apice` and `read_epochs_apice` / `save_epochs_apice`.
 - If the MNE object was changed (cropped, resampled, channels dropped), the artifacts are realigned, or an error is raised when that is not possible.
 - Manual edits made in MNE (bad channels added or removed, APICE annotations deleted, `apice_bad` changed) are read back, and other annotations can be included with `incorporate_annotations`.
+- `eart.plot(epochs)` opens the MNE epochs browser with APICE's bad epochs already marked; epochs marked or unmarked there become manual decisions (bad with reason `manual`, or good) instead of being dropped.
 
 **Modular steps**
 - Every step is a method of the artifacts object (`detect_bad_channels`, `detect_glitches`, `detect_artifacts`, `correct_target_pca`, `correct_spline_segments`, `correct_spline_channels`, `segment`, `define_bad_epochs`, `remove_bad_epochs`, `normalize`, ...), so single steps can be run on their own and combined with manual edits.
@@ -309,13 +310,6 @@ If you use APICE-Py in your research, please cite:
 ---
 ## 🗺️ Planned work
 
-- TO DO: mark and unmark bad epochs from the epochs plot. `epochs.plot()` neither shows
-  APICE's bad epochs (kept in the data, flagged in `metadata['apice_bad']`) nor reports the
-  clicks: on close MNE drops the clicked epochs (`'USER'` in `drop_log`), and
-  `ArtifactsEpochs.align_to` then only removes them, without recording a manual rejection.
-  Plan: an APICE plot that opens with APICE's bad epochs marked and, on close, records the
-  changes as manual decisions (marked → bad, reason 'manual'; unmarked → good) instead of
-  dropping them.
 - TO CHECK: with recording boundaries, data far from any boundary (> 30 s) differ between
   `boundaries='auto'` and `None` (RMS 8 µV, data 23 µV, one development recording; see
   [pipeline docs §1.7](docs/pipeline.md)). Possibly splicing offsets restarting at each run

@@ -456,10 +456,28 @@ by the former `RawAPICE.export` / `EpochsAPICE.export` are not read.
 | channel removed from `info['bads']` | good (`BCgood`), or no longer a manual bad channel |
 | channel added to `info['bads']` | manual bad channel (`BCmanual`) |
 | `apice_bad` switched in the epochs metadata | epoch good (`BEgood`) or bad with reason `manual` (`BEmanual`) |
+| epoch marked / unmarked in `eart.plot(epochs)` | same as switching `apice_bad` (see below) |
 | other annotations | ignored, unless incorporated: `art.incorporate_annotations(raw, pattern, source='manual', remove=False)` adds the annotations matching `pattern` to BCT (whole-channel ones on all channels), optionally removing them |
 
 The user's decisions survive the re-derivation of BC / BT and re-running the
 bad-epoch criteria.
+
+**Reviewing bad epochs in the browser.** `epochs.plot()` alone does not show
+APICE's bad epochs (they stay in the data, flagged in `apice_bad`), and on
+close MNE drops the epochs clicked in it (`'USER'` in `drop_log`), so APICE
+would only see them disappear. `eart.plot(epochs)` instead opens the MNE
+browser on a copy, with APICE's bad epochs already marked (red) and the
+channels bad in only some epochs in orange (`bad_channel_color`). On close
+the changes are read back: an epoch marked in the browser becomes bad with
+the reason `manual` (`BEmanual`), an APICE bad epoch unmarked becomes good
+(`BEgood`), and channels marked or unmarked become manual bad (`BCmanual`) or
+good (`BCgood`); `fig.apice_changes` lists them. `epochs` keeps all its epochs
+(they are removed later by `remove_bad_epochs`). With `block=True` (default)
+the call returns once the browser is closed; with `block=False` (notebooks)
+the changes are applied when it is closed. Pre-marking uses internals of the
+MNE browser (`fig.mne.bad_epochs`, and the colour table of the Qt browser);
+if a future MNE version lacks them, APICE's bad epochs are shown in grey and
+a click switches an epoch's state (with a warning).
 
 **Methods of `ArtifactsRaw`** (taking the Raw): `from_raw` (with `reference_channels`, see 1.2 Reference Channels),
 `detect_bad_channels`, `detect_glitches`, `detect_artifacts`,
@@ -474,7 +492,8 @@ bad-epoch criteria.
 `detect_*`, `correct_*`, `normalize`,
 `define_bad_epochs`, `define_bad_epochs_artifacts` / `_dist` / `_gfp` /
 `_manual`, `remove_bad_epochs`, `bad_epochs`, `align_to`, `export_to`,
-`sync_from`, `save`, `plot_percentage_of_bad_data_across_sensors`,
+`sync_from`, `save`, `plot` (browser with bad epochs marked, see above),
+`plot_percentage_of_bad_data_across_sensors`,
 `plot_rejection_summary`; and the mask-only methods as above.
 
 The pipeline (`run_preprocessing`, `preprocess_apice_default`,

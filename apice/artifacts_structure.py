@@ -1423,6 +1423,16 @@ class ArtifactsEpochs(Artifacts):
         from apice import epochs_rejection as er
         return er.plot_rejection_summary(self)
 
+    def plot(self, epochs, block=True, bad_channel_color='darkorange', verbose=True, **plot_kwargs):
+        """Browse ``epochs`` with APICE's bad epochs marked; clicks are read back on close.
+
+        Marked epochs become bad (reason 'manual'), unmarked APICE bad epochs
+        good, and channels marked in the browser manual bad channels. The
+        epochs keep all their epochs. See :func:`apice.plot_epochs.plot`."""
+        from apice.plot_epochs import plot
+        return plot(self, epochs, block=block, bad_channel_color=bad_channel_color,
+                    verbose=verbose, **plot_kwargs)
+
     def update_bc(self, bc):
         """Merge a new epoch-wise bad-channel mask into ``BC``."""
         bc = np.reshape(bc,(self.n_epochs, self.n_channels, 1))
